@@ -92,6 +92,10 @@ input.scanned,select.scanned{border-color:var(--accent);background:var(--accent-
 #partChips{display:grid;grid-template-columns:1.4fr repeat(6,1fr);gap:6px;overflow:visible}
 #partChips .chip{padding:7px 0;min-width:0}
 dialog .btn.block + .btn.block, dialog .actions + .btn.block, dialog p + .btn.block { margin-top: 10px; }
+[hidden]{display:none!important}
+#inbodyPanel{margin-top:14px}
+#bodyMetric{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow:visible}
+#bodyMetric .chip{padding:7px 0;min-width:0;white-space:nowrap}
 </style>
 </head>
 <body>
@@ -109,6 +113,7 @@ dialog .btn.block + .btn.block, dialog .actions + .btn.block, dialog p + .btn.bl
   </section>
   <div class="chips sub" id="partChips" aria-label="部位"></div>
   <p class="muted" id="count"></p>
+  <section id="inbodyPanel" aria-label="InBody 趨勢與歷史" hidden></section>
   <section class="list" id="list"></section>
   <footer>
     <button class="btn" id="gymBtn">管理場館</button>
@@ -205,8 +210,11 @@ function render() {
   chips($('#partChips'), ['全部', ...PARTS], state.prefs.part, selectPart);
   const {gym, part} = state.prefs;
   const list = groups().filter(g => (gym === '全部' || g.latest.gym === gym) && (part === '全部' || g.latest.part === part));
-  $('#gymChips').hidden = $('#count').hidden = !live().length;
   renderBody();
+  const inbody = state.prefs.mode === 'inbody';
+  $('#gymChips').hidden = $('#count').hidden = inbody || !live().length;
+  $('#partChips').hidden = $('#list').hidden = $('main footer').hidden = $('.addbar').hidden = inbody;
+  renderInbody();
   $('#count').textContent = list.length + ' 個器材／動作';
   $('#list').innerHTML = list.map(g => {
     const r = g.latest, k = esc(g.key);
@@ -304,12 +312,11 @@ function renderBody() {
   $('#bodyInfo').innerHTML = body ? `<p class="center muted" style="margin:6px 0 0">${esc(body.date)} 測量 ・ 軀幹 <strong style="color:var(--ink)">${t.kg ? esc(t.kg) + ' kg' : '—'}</strong> ${t.pct ? esc(t.pct) + '%' : ''} ${esc(t.grade || '')}</p>
     <div class="stats">${stat('體重','weight',' kg')}${stat('骨骼肌重','smm',' kg')}${stat('體脂率','pbf','%')}</div>
     <div class="scale"></div><div class="row muted"><span>≤80%</span><span>顏色與粗細：部位肌肉百分比</span><span>≥120%</span></div>
-    <div class="actions"><button class="btn primary" id="bodyAdd">📷 掃描報告</button><button class="btn" id="bodyLog">歷史紀錄</button></div>`
+    <button class="btn primary block" id="bodyAdd" style="margin-top:12px">📷 掃描報告</button>`
     : '<p class="center muted">拍下 InBody 報告，人體圖會依各部位肌肉量上色</p><button class="btn primary block" id="bodyAdd">📷 掃描 InBody 報告</button>';
   $('#bodyAdd').onclick = () => openBodyForm();
-  if (body) $('#bodyLog').onclick = () => openBodyLog();
 }
-const BODY_FIELDS = {weight:'體重 (kg)', smm:'骨骼肌重 (kg)', bfm:'體脂肪重 (kg)', pbf:'體脂率 (%)', score:'InBody 評分'};
+const BODY_FIELDS = {weight:'體重 (kg)', smm:'骨骼肌重 (kg)', bfm:'體脂肪重 (kg)', pbf:'體脂率 (%)'};
 function openBodyForm(record) {
   const input = (id, v, extra = '') => `<input id="${id}" type="number" step="any" min="0" inputmode="decimal" value="${esc(v)}" ${extra}>`;
   show(record ? '修改 InBody 紀錄' : '新增 InBody 紀錄', `<div class="scan"><button type="button" class="btn primary block" id="scanBtn">📷 拍照／選照片，自動辨識</button>
@@ -387,16 +394,21 @@ function fillBodyForm(d) {
   if (smm && prev && Math.abs(smm - prev) > 3) warnings.push(`骨骼肌重跟最近一筆差 ${round(Math.abs(smm - prev))} kg，請特別核對。`);
   return {filled, warnings};
 }
-function openBodyLog(metric = 'smm') {
-  const all = bodies();
-  show('InBody 歷史', `<div class="chips sub" id="metric"></div><div class="chart" id="chart"></div>
-    ${all.map(r => `<div class="history"><div class="row"><span class="muted">${esc(r.date)}</span><button class="btn link" data-edit="${esc(r.id)}">修改</button></div>
-    ${Object.entries(BODY_FIELDS).filter(([k]) => r[k]).map(([k, t]) => `<div>${t}：${esc(r[k])}</div>`).join('')}</div>`).join('')}`);
+// InBody 分頁下方：趨勢圖和歷史紀錄
+function renderInbody() {
+  const panel = $('#inbodyPanel'), all = bodies();
+  panel.hidden = state.prefs.mode !== 'inbody' || !all.length;
+  if (panel.hidden) { panel.innerHTML = ''; return; }
   const names = Object.fromEntries(Object.entries(BODY_FIELDS).map(([k, t]) => [k, t.split(' ')[0]]));
-  chips($('#metric'), Object.values(names), names[metric], v => openBodyLog(Object.keys(names).find(k => names[k] === v)));
+  const metric = names[state.prefs.metric] ? state.prefs.metric : 'smm';
+  panel.innerHTML = `<div class="card"><h3>趨勢圖</h3><div class="chips sub" id="bodyMetric" aria-label="趨勢項目"></div><div class="chart" id="bodyChart"></div></div>
+    <h3 style="margin:22px 0 4px">歷史紀錄</h3>
+    ${all.map(r => `<div class="history"><div class="row"><span class="muted">${esc(r.date)}</span><button class="btn link" data-body="${esc(r.id)}">修改</button></div>
+    ${Object.entries(BODY_FIELDS).filter(([k]) => r[k]).map(([k, t]) => `<div>${t}：${esc(r[k])}</div>`).join('')}</div>`).join('')}`;
+  chips($('#bodyMetric'), Object.values(names), names[metric], v => { state.prefs.metric = Object.keys(names).find(k => names[k] === v); save(); renderInbody(); });
   const byDate = new Map([...all].reverse().filter(r => num(r[metric]) !== null).map(r => [r.date, num(r[metric])]));
-  drawChart($('#chart'), [...byDate].map(([date, v]) => ({date, v})), metric === 'pbf' ? '%' : 'kg');
-  modal.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => openBodyForm(bodies().find(r => r.id === b.dataset.edit)));
+  drawChart($('#bodyChart'), [...byDate].map(([date, v]) => ({date, v})), metric === 'pbf' ? '%' : 'kg');
+  panel.querySelectorAll('[data-body]').forEach(b => b.onclick = () => openBodyForm(bodies().find(r => r.id === b.dataset.body)));
 }
 
 /* ---------- 對話框 ---------- */
@@ -749,7 +761,7 @@ const sync = (() => {
   }
   const PROMPT = `這是一張 InBody 身體組成報告（繁體中文）的照片。只抄錄照片上清楚印出的數字；看不清楚、被遮住或沒有的欄位一律回 null，絕對不要推算或猜測。
 date：這次測量的日期，格式 YYYY-MM-DD（「身體組成歷程紀錄」最右邊那欄是本次，兩位數年份 26 代表 2026）。
-weight 體重、smm 骨骼肌重、bfm 體脂肪重、pbf 體脂肪率、score InBody 評分。取本次的值，不要取括號內的參考範圍或圖表刻度。
+weight 體重、smm 骨骼肌重、bfm 體脂肪重、pbf 體脂肪率。取本次的值，不要取括號內的參考範圍或圖表刻度。
 部位數值只取「部位別肌肉分析」，不要取「部位別脂肪分析」或「阻抗」。lArm/rArm 是左右手、trunk 軀幹、lLeg/rLeg 是左右腳；左右以圖上標示的「左」「右」文字為準。
 _kg 為公斤數，_pct 為百分比數字（不含 %），_grade 為印出的評估：低、正常、高。數值只回數字字串。`;
   async function recognize(file, onRetry) {
