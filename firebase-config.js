@@ -9,6 +9,6 @@ window.FIREBASE_CONFIG = {
 };
 
 // 拍照辨識 InBody 用（README 第三節）。貼上 reCAPTCHA Enterprise 的 site key。
-window.RECAPTCHA_SITE_KEY = null;
+window.RECAPTCHA_SITE_KEY = '6Lf3-jguAAAAADyr1U8WJq9GWRg1k94-ORxBqRS3';
 // AI 模型名稱；Google 停用舊模型時改這裡
 window.GEMINI_MODEL = 'gemini-3.8-flash';
