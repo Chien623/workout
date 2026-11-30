@@ -334,13 +334,15 @@ function openBodyForm(record) {
   };
   if (record) $('#del').onclick = () => { putRecord({...record, deleted: true}); modal.close(); toast('已刪除', () => { putRecord({...record, deleted: false}); render(); }); };
 }
+const BUSY = /AbortError|timeout|deadline|overloaded|unavailable|high demand|\[(429|500|503|504)\b|\b429\b|quota|exhausted/i;
 async function scanInto(file) {
   const form = $('#bodyForm'), btn = $('#scanBtn'), status = $('#scanState'), warn = $('#scanWarn');
   btn.disabled = true; form.querySelector('.btn.primary').disabled = true; warn.innerHTML = ''; status.textContent = '辨識中，大約需要幾秒到半分鐘…';
   try {
-    const data = await sync.recognize(file);
+    const {data, backup} = await sync.recognize(file, () => { if (form.isConnected) status.textContent = '主要模型忙線，改用備用模型辨識中…'; });
     if (!form.isConnected) return;
     const result = fillBodyForm(data);
+    if (backup && result.filled) result.warnings.unshift('這次用備用模型辨識，準確度可能較低，請逐欄核對');
     status.textContent = result.filled ? `已填入 ${result.filled} 個欄位（有底色的），請對照紙本核對後按儲存。` : '沒有讀到 InBody 數值，請換一張清楚、完整的照片。';
     warn.innerHTML = result.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
   } catch (err) {
@@ -355,6 +357,7 @@ function scanError(err) {
   if (/app.?check|401|403|recaptcha/i.test(m)) return '辨識被拒絕：請檢查 App Check 和 AI Logic 的設定（README 第三節）。';
   if (/429|quota|exhausted/i.test(m)) return '免費額度暫時用完了，稍後再試，或先手動填寫。';
   if (/404|not found/i.test(m)) return '找不到 AI 模型，可能已停用，請更新 firebase-config.js 的模型名稱。';
+  if (BUSY.test(`${err?.name} ${m}`)) return 'Google 的辨識服務目前忙線或逾時，請過幾分鐘再試，或先手動填寫。';
   return '辨識失敗，請確認網路後再試，或先手動填寫。';
 }
 // 只接受格式正確的值，辨識結果不直接儲存
@@ -739,26 +742,34 @@ const sync = (() => {
   }
   async function shrink(file) {
     const img = await createImageBitmap(file, {imageOrientation: 'from-image'});
-    const k = Math.min(1, 2000 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    const k = Math.min(1, 1800 / Math.max(img.width, img.height)), c = document.createElement('canvas');
     c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
     c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', .9).split(',')[1];
+    return c.toDataURL('image/jpeg', .88).split(',')[1];
   }
   const PROMPT = `這是一張 InBody 身體組成報告（繁體中文）的照片。只抄錄照片上清楚印出的數字；看不清楚、被遮住或沒有的欄位一律回 null，絕對不要推算或猜測。
 date：這次測量的日期，格式 YYYY-MM-DD（「身體組成歷程紀錄」最右邊那欄是本次，兩位數年份 26 代表 2026）。
 weight 體重、smm 骨骼肌重、bfm 體脂肪重、pbf 體脂肪率、score InBody 評分。取本次的值，不要取括號內的參考範圍或圖表刻度。
 部位數值只取「部位別肌肉分析」，不要取「部位別脂肪分析」或「阻抗」。lArm/rArm 是左右手、trunk 軀幹、lLeg/rLeg 是左右腳；左右以圖上標示的「左」「右」文字為準。
 _kg 為公斤數，_pct 為百分比數字（不含 %），_grade 為印出的評估：低、正常、高。數值只回數字字串。`;
-  async function recognize(file) {
+  async function recognize(file, onRetry) {
     const ai = await import(SDK + 'firebase-ai.js');
     const text = () => ai.Schema.string({nullable: true});
     const keys = ['date', ...Object.keys(BODY_FIELDS), ...Object.keys(SEG).flatMap(k => [k + '_kg', k + '_pct', k + '_grade'])];
-    const model = ai.getGenerativeModel(ai.getAI(app, {backend: new ai.GoogleAIBackend()}), {
-      model: window.GEMINI_MODEL || 'gemini-3.8-flash',
-      generationConfig: {responseMimeType: 'application/json', responseSchema: ai.Schema.object({properties: Object.fromEntries(keys.map(k => [k, text()]))})}
-    });
-    const res = await model.generateContent([PROMPT, {inlineData: {mimeType: 'image/jpeg', data: await shrink(file)}}]);
-    return JSON.parse(res.response.text());
+    const config = {responseMimeType: 'application/json', responseSchema: ai.Schema.object({properties: Object.fromEntries(keys.map(k => [k, text()]))})};
+    const parts = [PROMPT, {inlineData: {mimeType: 'image/jpeg', data: await shrink(file)}}];
+    const models = [...new Set([window.GEMINI_MODEL || 'gemini-3.8-flash', window.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite'])];
+    const backend = ai.getAI(app, {backend: new ai.GoogleAIBackend()});
+    for (let i = 0; ; i++) {
+      try {
+        const model = ai.getGenerativeModel(backend, {model: models[i], generationConfig: config}, {timeout: 60000});
+        const res = await model.generateContent(parts);
+        return {data: JSON.parse(res.response.text()), backup: i > 0};
+      } catch (err) {
+        if (i + 1 >= models.length || !BUSY.test(`${err?.name} ${err?.message}`)) throw err;
+        console.warn(err); onRetry?.();
+      }
+    }
   }
   return {init, open, pushRecord, pushSettings, canScan, recognize};
 })();
