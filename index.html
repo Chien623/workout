@@ -91,6 +91,7 @@ input.scanned,select.scanned{border-color:var(--accent);background:var(--accent-
 .grid.three{grid-template-columns:1fr 1fr 1fr;gap:8px}
 #partChips{display:grid;grid-template-columns:1.4fr repeat(6,1fr);gap:6px;overflow:visible}
 #partChips .chip{padding:7px 0;min-width:0}
+dialog .btn.block + .btn.block, dialog .actions + .btn.block, dialog p + .btn.block { margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -697,23 +698,39 @@ const sync = (() => {
       });
     } catch (err) { failed = true; fail(err); }
   }
-  const messages = {'auth/invalid-credential':'Email 或密碼不正確','auth/email-already-in-use':'這個 Email 已經註冊過，請直接登入','auth/weak-password':'密碼至少 6 個字元','auth/invalid-email':'Email 格式不正確','auth/network-request-failed':'網路連線失敗','auth/operation-not-allowed':'Firebase 尚未啟用 Email／密碼登入','auth/admin-restricted-operation':'目前不開放註冊'};
+  const messages = {'auth/invalid-credential':'Email 或密碼不正確','auth/email-already-in-use':'這個 Email 已經註冊過，請直接登入','auth/weak-password':'密碼至少 6 個字元','auth/invalid-email':'Email 格式不正確','auth/popup-blocked':'瀏覽器擋住了登入視窗，請允許彈出式視窗後再按一次','auth/unauthorized-domain':'這個網址還沒加入 Firebase 的授權網域（見 README）','auth/network-request-failed':'網路連線失敗','auth/operation-not-allowed':'Firebase 尚未啟用這個登入方式','auth/admin-restricted-operation':'目前不開放註冊新帳號','auth/operation-not-supported-in-this-environment':'這個瀏覽器不支援登入，請改用 Chrome 或 Safari 開啟網站','auth/account-exists-with-different-credential':'這個 Email 已用其他方式註冊，請用原本的方式登入，再到「帳號」連結','auth/credential-already-in-use':'這個帳號已經綁在另一組紀錄上，無法連結','auth/requires-recent-login':'請先登出再重新登入，然後再連結一次','auth/too-many-requests':'嘗試太多次，請稍後再試'};
+  const PROVIDERS = {'google.com':'Google', 'apple.com':'Apple', password:'Email／密碼'};
+  const social = () => window.APPLE_SIGNIN === true ? ['google.com', 'apple.com'] : ['google.com'];
+  function provider(id) {
+    if (id === 'google.com') { const p = new fb.GoogleAuthProvider(); p.setCustomParameters({prompt: 'select_account'}); return p; }
+    const p = new fb.OAuthProvider(id); p.addScope('email'); p.setCustomParameters({locale: 'zh_TW'}); return p;
+  }
+  const say = (text, bad = true) => { const box = $('#loginError'); if (box) { box.textContent = text; box.style.color = bad ? 'var(--danger)' : ''; } };
+  async function attempt(fn, done) {
+    say('');
+    try { await fn(); done(); }
+    catch (err) {
+      if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/user-cancelled'].includes(err.code)) return;
+      say(messages[err.code] || '失敗：' + err.code);
+    }
+  }
+  function account() {
+    const have = user.providerData.map(p => p.providerId);
+    const more = social().filter(id => !have.includes(id));
+    show('帳號', `<p>已登入 ${esc(user.email || '（沒有 Email）')}</p><p class="muted">可用的登入方式：${have.map(id => esc(PROVIDERS[id] || id)).join('、')}</p>${more.map(id => `<button type="button" class="btn block" data-link="${id}">連結 ${PROVIDERS[id]} 帳號</button>`).join('')}<p class="muted" id="loginError"></p><button type="button" class="btn block" id="out">登出</button>`);
+    modal.querySelectorAll('[data-link]').forEach(btn => btn.onclick = () => attempt(() => fb.linkWithPopup(user, provider(btn.dataset.link)), () => { account(); toast('已連結，之後可以用它登入'); }));
+    $('#out').onclick = () => { fb.signOut(auth); modal.close(); };
+  }
   function open() {
     if (!cfg) return show('手機和電腦同步', '<p>雲端同步還沒設定。照著 <strong>README</strong> 的步驟建立 Firebase 專案，再把設定貼到 <code>firebase-config.js</code> 即可。</p><p class="muted">設定前，紀錄只存在目前這台裝置的瀏覽器。</p>');
     if (failed || !auth) return toast(failed ? '無法載入同步功能，請確認網路後重新整理' : '連線中，請稍候');
-    if (user) {
-      show('帳號', `<p>已登入 ${esc(user.email)}</p><button class="btn block" id="out">登出</button>`);
-      $('#out').onclick = () => { fb.signOut(auth); modal.close(); };
-      return;
-    }
-    show('登入以同步', `<form id="login"><div class="grid"><label class="full">Email<input id="email" type="email" autocomplete="username" required></label><label class="full">密碼<input id="pw" type="password" autocomplete="current-password" minlength="6" required></label></div><p class="muted" id="loginError" style="color:var(--danger)"></p><div class="actions"><button type="button" class="btn" id="signup">第一次使用：註冊</button><button class="btn primary">登入</button></div></form>`);
-    const go = fn => async () => {
-      if (!$('#login').reportValidity()) return;
-      try { await fn(auth, $('#email').value.trim(), $('#pw').value); modal.close(); }
-      catch (err) { $('#loginError').textContent = messages[err.code] || '失敗：' + err.code; }
-    };
-    $('#login').onsubmit = e => { e.preventDefault(); go(fb.signInWithEmailAndPassword)(); };
-    $('#signup').onclick = go(fb.createUserWithEmailAndPassword);
+    if (user) return account();
+    show('登入以同步', `${social().map(id => `<button type="button" class="btn block" data-signin="${id}">使用 ${PROVIDERS[id]} 帳號登入</button>`).join('')}<p class="muted" style="text-align:center">或使用 Email</p><form id="login"><div class="grid"><label class="full">Email<input id="email" type="email" autocomplete="username" required></label><label class="full">密碼<input id="pw" type="password" autocomplete="current-password" minlength="6" required></label></div><p class="muted" id="loginError"></p><div class="actions"><button type="button" class="btn" id="signup">註冊新帳號</button><button class="btn primary">登入</button></div><button type="button" class="btn block" id="forgot">忘記密碼</button></form>`);
+    modal.querySelectorAll('[data-signin]').forEach(btn => btn.onclick = () => attempt(() => fb.signInWithPopup(auth, provider(btn.dataset.signin)), () => modal.close()));
+    const withPassword = fn => () => { if ($('#login').reportValidity()) attempt(() => fn(auth, $('#email').value.trim(), $('#pw').value), () => modal.close()); };
+    $('#login').onsubmit = e => { e.preventDefault(); withPassword(fb.signInWithEmailAndPassword)(); };
+    $('#signup').onclick = withPassword(fb.createUserWithEmailAndPassword);
+    $('#forgot').onclick = () => { if ($('#email').reportValidity()) attempt(() => fb.sendPasswordResetEmail(auth, $('#email').value.trim()), () => say('如果這個 Email 註冊過，重設密碼信已寄出（也看一下垃圾信件匣）', false)); };
   }
   function canScan() {
     const why = !cfg || !window.RECAPTCHA_SITE_KEY ? '拍照辨識還沒設定，請照 README 第三節完成' : !checked || !auth ? '辨識功能尚未連線成功，請確認網路後重新整理' : !user ? '請先關閉視窗並登入，才能使用拍照辨識' : '';
