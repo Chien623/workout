@@ -343,8 +343,18 @@ function openBodyForm(record) {
     <label class="full">測量日期<input id="bDate" type="date" required value="${esc(record?.date || today())}"></label>
     ${Object.entries(BODY_FIELDS).map(([k, t]) => `<label>${t}${input('b_' + k, record?.[k])}</label>`).join('')}</div>
     <h3 style="margin-top:18px">部位肌肉分析</h3><div class="muted">照報告的「部位別肌肉分析」填重量、百分比和評估，沒有的可留空。</div>
+    <div class="actions"><button type="button" class="btn" data-swap="Arm">⇄ 左右手對調</button><button type="button" class="btn" data-swap="Leg">⇄ 左右腳對調</button></div>
     ${Object.entries(SEG).map(([k, t]) => `<div class="grid three"><label>${t} (kg)${input(k + '_kg', record?.seg?.[k]?.kg)}</label><label>百分比${input(k + '_pct', record?.seg?.[k]?.pct)}</label><label>評估<select id="${k}_grade">${['', ...GRADES].map(g => `<option value="${g}" ${g === (record?.seg?.[k]?.grade || '') ? 'selected' : ''}>${g || '—'}</option>`).join('')}</select></label></div>`).join('')}
     <div class="actions">${record ? '<button type="button" class="btn danger" id="del">刪除</button>' : ''}<button class="btn primary">儲存</button></div></form>`);
+  modal.querySelectorAll('[data-swap]').forEach(b => b.onclick = () => {
+    for (const f of ['kg','pct','grade']) {
+      const l = $(`#l${b.dataset.swap}_${f}`), r = $(`#r${b.dataset.swap}_${f}`);
+      [l.value, r.value] = [r.value, l.value];
+      const mark = l.classList.contains('scanned');
+      l.classList.toggle('scanned', r.classList.contains('scanned')); r.classList.toggle('scanned', mark);
+    }
+    toast(b.dataset.swap === 'Arm' ? '左右手已對調' : '左右腳已對調');
+  });
   $('#scanBtn').onclick = () => { if (sync.canScan()) $('#scanFile').click(); };
   $('#scanFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) scanInto(f); };
   $('#bodyForm').onsubmit = e => {
@@ -363,10 +373,10 @@ async function scanInto(file) {
   const form = $('#bodyForm'), btn = $('#scanBtn'), status = $('#scanState'), warn = $('#scanWarn');
   btn.disabled = true; form.querySelector('.btn.primary').disabled = true; warn.innerHTML = ''; status.textContent = '辨識中，大約需要幾秒到半分鐘…';
   try {
-    const {data, backup} = await sync.recognize(file, () => { if (form.isConnected) status.textContent = '主要模型忙線，改用備用模型辨識中…'; });
+    const {data, backup} = await sync.recognize(file, () => { if (form.isConnected) status.textContent = '第一個模型忙線，改用另一個辨識中…'; });
     if (!form.isConnected) return;
     const result = fillBodyForm(data);
-    if (backup && result.filled) result.warnings.unshift('這次用備用模型辨識，準確度可能較低，請逐欄核對');
+    if (backup && result.filled) result.warnings.unshift('這次改用另一個模型辨識，請逐欄核對');
     status.textContent = result.filled ? `已填入 ${result.filled} 個欄位（有底色的），請對照紙本核對後按儲存。` : '沒有讀到 InBody 數值，請換一張清楚、完整的照片。';
     warn.innerHTML = result.warnings.map(w => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
   } catch (err) {
@@ -878,21 +888,29 @@ const sync = (() => {
   const PROMPT = `這是一張 InBody 身體組成報告（繁體中文）的照片。只抄錄照片上清楚印出的數字；看不清楚、被遮住或沒有的欄位一律回 null，絕對不要推算或猜測。
 date：這次測量的日期，格式 YYYY-MM-DD（「身體組成歷程紀錄」最右邊那欄是本次，兩位數年份 26 代表 2026）。
 weight 體重、smm 骨骼肌重、bfm 體脂肪重、pbf 體脂肪率。取本次的值，不要取括號內的參考範圍或圖表刻度。
-部位數值只取「部位別肌肉分析」，不要取「部位別脂肪分析」或「阻抗」。lArm/rArm 是左右手、trunk 軀幹、lLeg/rLeg 是左右腳；左右以圖上標示的「左」「右」文字為準。
+部位數值只取「部位別肌肉分析」那個人形圖（左邊的框），不要取旁邊的「部位別脂肪分析」，也不要取「阻抗」表。
+人形圖有五組數字，依它在「照片畫面上的位置」抄寫，不要依人體解剖方向做鏡像或對調：
+topLeft＝人形圖左上方那組、topRight＝右上方那組、center＝中間軀幹那組、bottomLeft＝左下方那組、bottomRight＝右下方那組。
+畫面左側標著「左」字，右側標著「右」字。如果照片是歪的或轉了方向，先依文字轉正再判斷位置。
 _kg 為公斤數，_pct 為百分比數字（不含 %），_grade 為印出的評估：低、正常、高。數值只回數字字串。`;
   async function recognize(file, onRetry) {
     const ai = await import(SDK + 'firebase-ai.js');
     const text = () => ai.Schema.string({nullable: true});
-    const keys = ['date', ...Object.keys(BODY_FIELDS), ...Object.keys(SEG).flatMap(k => [k + '_kg', k + '_pct', k + '_grade'])];
+    // 用「畫面位置」請模型抄寫，再由程式對應到左右，避免模型自行鏡像
+    const POS = {lArm:'topLeft', rArm:'topRight', trunk:'center', lLeg:'bottomLeft', rLeg:'bottomRight'};
+    const keys = ['date', ...Object.keys(BODY_FIELDS), ...Object.values(POS).flatMap(k => [k + '_kg', k + '_pct', k + '_grade'])];
     const config = {responseMimeType: 'application/json', responseSchema: ai.Schema.object({properties: Object.fromEntries(keys.map(k => [k, text()]))})};
     const parts = [PROMPT, {inlineData: {mimeType: 'image/jpeg', data: await shrink(file)}}];
-    const models = [...new Set([window.GEMINI_MODEL || 'gemini-3.8-flash', window.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite'])];
+    // 輕量模型回應快、免費方案較少忙線；失敗時才換另一個
+    const models = [...new Set([window.GEMINI_PRIMARY || 'gemini-3.5-flash-lite', window.GEMINI_SECONDARY || 'gemini-3.8-flash'])];
     const backend = ai.getAI(app, {backend: new ai.GoogleAIBackend()});
     for (let i = 0; ; i++) {
       try {
         const model = ai.getGenerativeModel(backend, {model: models[i], generationConfig: config}, {timeout: 60000});
         const res = await model.generateContent(parts);
-        return {data: JSON.parse(res.response.text()), backup: i > 0};
+        const data = JSON.parse(res.response.text());
+        for (const [seg, pos] of Object.entries(POS)) for (const f of ['kg','pct','grade']) data[`${seg}_${f}`] = data[`${pos}_${f}`];
+        return {data, backup: i > 0};
       } catch (err) {
         if (i + 1 >= models.length || !BUSY.test(`${err?.name} ${err?.message}`)) throw err;
         console.warn(err); onRetry?.();
