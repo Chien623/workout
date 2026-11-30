@@ -96,6 +96,22 @@ dialog .btn.block + .btn.block, dialog .actions + .btn.block, dialog p + .btn.bl
 #inbodyPanel{margin-top:14px}
 #bodyMetric{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow:visible}
 #bodyMetric .chip{padding:7px 0;min-width:0;white-space:nowrap}
+.check-line{display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:14px;color:var(--ink)}
+.check-line input{width:22px;height:22px;min-height:0;flex:none;margin:0;accent-color:var(--accent)}
+.card .actions .btn{padding-left:8px;padding-right:8px;white-space:nowrap}
+.card .actions>.btn:last-child{flex:.6}
+.restbox{background:var(--field);border-radius:16px;padding:12px;margin:12px 0}
+.restnow{border:0;background:none;color:var(--accent);font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;min-height:44px}
+.presets{margin-top:4px;flex-wrap:wrap;overflow:visible}
+.chip.ghost{border-style:dashed;color:var(--muted);background:none}
+.wheels{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;margin-top:10px}
+.wheels::before{content:"";position:absolute;left:8%;right:8%;top:72px;height:36px;border-radius:10px;background:var(--switch);pointer-events:none}
+.wheel{position:relative;width:76px;height:180px;overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;perspective:400px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y;border-radius:10px}
+.wheel::-webkit-scrollbar{display:none}
+.wheel::before,.wheel::after{content:"";display:block;height:72px}
+.wheel div{height:36px;line-height:36px;text-align:center;font-size:23px;font-variant-numeric:tabular-nums;scroll-snap-align:center}
+.wheel.dragging{scroll-snap-type:none;cursor:grabbing}
+.wheels span{position:relative;color:var(--muted);font-size:14px}
 </style>
 </head>
 <body>
@@ -223,11 +239,12 @@ function render() {
       <div class="muted">${esc(r.gym)}${r.machine ? ' ・ 器材編號 ' + esc(r.machine) : ''}</div>
       <div class="sets">${setsHTML(r)}</div>
       <div class="muted">上次：${esc(r.date)}${r.date === today() ? '（今天）' : ''}</div>
-      <div class="actions"><button class="btn primary" data-start="${k}">開始訓練</button><button class="btn" data-history="${k}">紀錄與曲線</button></div>
+      <div class="actions"><button class="btn primary" data-start="${k}">開始訓練</button><button class="btn" data-history="${k}">紀錄與曲線</button><button class="btn" data-editcard="${k}">編輯</button></div>
     </article>`;
   }).join('') || `<div class="empty">${live().length ? '這個分類還沒有紀錄' : '還沒有紀錄<br>按下方「新增紀錄」記第一筆'}</div>`;
   $('#list').querySelectorAll('[data-start]').forEach(b => b.onclick = () => startSession(b.dataset.start));
   $('#list').querySelectorAll('[data-history]').forEach(b => b.onclick = () => openHistory(b.dataset.history));
+  $('#list').querySelectorAll('[data-editcard]').forEach(b => b.onclick = () => openForm(groups().find(g => g.key === b.dataset.editcard)?.latest));
   const s = state.session;
   $('#resume').innerHTML = s ? `<div class="card resume row"><div><strong>訓練進行中</strong><div class="muted">${esc(title(s))} ・ 已完成 ${s.rows.filter(x => x.done).length}/${s.rows.length} 組</div></div><button class="btn primary" id="resumeBtn">繼續</button></div>` : '';
   if (s) $('#resumeBtn').onclick = openSession;
@@ -427,6 +444,7 @@ function openForm(record, preset) {
   const gym = base.gym || (state.prefs.gym !== '全部' ? state.prefs.gym : '');
   const part = base.part || (state.prefs.part !== '全部' ? state.prefs.part : '背');
   let segs = (record?.sets || [{weight:'', reps:'', sets:''}]).map(s => ({...s}));
+  const siblings = record ? live().filter(r => r.id !== record.id && exKey(r) === exKey(record)) : [];
   show(record ? '修改紀錄' : '新增紀錄', `<form id="form">
     <div class="grid">
       <label class="full">場館<input id="fGym" list="gymList" required value="${esc(gym)}" placeholder="例如：○○健身房 分店名"></label>
@@ -439,6 +457,7 @@ function openForm(record, preset) {
     </div>
     <div id="segs" style="margin-top:14px"></div>
     <button type="button" class="btn link" id="addSeg">＋ 加一組不同重量</button>
+    ${siblings.length ? `<label class="check-line"><input type="checkbox" id="fAll" checked><span>場館、器材編號、動作名稱、部位的修改，也套用到這個項目的其他 ${siblings.length} 筆紀錄</span></label>` : ''}
     <div class="muted">自體重量的動作，重量留空即可；次數、組數沒記也可以留空。</div>
     <div class="actions">${record ? '<button type="button" class="btn danger" id="del">刪除</button>' : ''}<button class="btn primary">儲存</button></div>
   </form>`);
@@ -459,6 +478,15 @@ function openForm(record, preset) {
     if (!r.gym) return toast('請填場館');
     if (!r.machine && !r.name) return toast('器材編號和動作名稱至少填一個');
     if (!state.settings.gyms.includes(r.gym)) putSettings({gyms: [...state.settings.gyms, r.gym]});
+    if (record) {
+      const shared = ['gym','machine','name','part'];
+      if (shared.some(k => (record[k] || '') !== r[k])) {
+        const patch = Object.fromEntries(shared.map(k => [k, r[k]]));
+        const all = !!$('#fAll')?.checked;
+        if (all) siblings.forEach(x => putRecord({...x, ...patch}));
+        if (state.session && exKey(state.session) === exKey(record) && (all || !siblings.length)) Object.assign(state.session, patch);
+      }
+    }
     putRecord(r); modal.close(); toast('已儲存');
   };
   if (record) $('#del').onclick = () => {
@@ -500,10 +528,98 @@ function tick() {
 setInterval(tick, 250);
 document.addEventListener('visibilitychange', tick);
 
+const restSec = () => clamp(+state.settings.rest || 90, 5, 659);
+const presets = () => state.settings.presets ?? [90, 120];
+const restUI = {open: false, edit: false, sel: null};
+const ROW = 36;
+// 仿 iPhone 計時器的滾輪：手指滑動、滑鼠滾輪／拖曳、點選、方向鍵都可以
+function makeWheel(el, count, pad, onChange) {
+  el.innerHTML = Array.from({length: count}, (_, i) => `<div role="option" data-n="${i}">${pad ? String(i).padStart(2, '0') : i}</div>`).join('');
+  const items = [...el.children];
+  let value = 0, timer, drag = null, moved = false;
+  const index = () => clamp(Math.round(el.scrollTop / ROW), 0, count - 1);
+  const look = () => {
+    const at = el.scrollTop / ROW;
+    items.forEach((it, i) => {
+      const d = i - at, near = Math.abs(d) < 3;
+      it.style.transform = near ? `rotateX(${-d * 20}deg)` : '';
+      it.style.opacity = near ? 1 - Math.abs(d) * .27 : .1;
+      it.setAttribute('aria-selected', i === index());
+    });
+  };
+  const settle = () => { if (!el.isConnected || drag || !el.offsetParent) return; const n = index(); if (n !== value) { value = n; onChange(); } };
+  const go = (n, smooth) => el.scrollTo({top: clamp(n, 0, count - 1) * ROW, behavior: smooth ? 'smooth' : 'instant'});
+  el.onscroll = () => { look(); clearTimeout(timer); timer = setTimeout(settle, 120); };
+  el.onclick = e => { const n = e.target.dataset.n; if (n !== undefined && !moved) go(+n, true); };
+  el.onkeydown = e => { const step = {ArrowUp: -1, ArrowDown: 1}[e.key]; if (step) { e.preventDefault(); go(index() + step); } };
+  el.onpointerdown = e => { moved = false; if (e.pointerType === 'mouse') drag = {y: e.clientY, top: el.scrollTop}; };
+  el.onpointermove = e => {
+    if (!drag) return;
+    if (!moved && Math.abs(e.clientY - drag.y) > 4) { moved = true; el.setPointerCapture(e.pointerId); el.classList.add('dragging'); }
+    if (moved) el.scrollTop = drag.top - (e.clientY - drag.y);
+  };
+  el.onpointerup = el.onpointercancel = () => { if (!drag) return; drag = null; if (moved) { el.classList.remove('dragging'); go(index(), true); settle(); } };
+  return {get: index, set: n => { value = n; go(n); look(); }};
+}
+function setupRest() {
+  let min, sec;
+  const place = () => { if (restUI.open) { min.set(Math.floor(restSec() / 60)); sec.set(restSec() % 60); } };
+  const label = () => { $('#restToggle').textContent = mmss(restSec()) + (restUI.open ? ' ▴' : ' ▾'); $('#restToggle').setAttribute('aria-expanded', restUI.open); };
+  const start = () => { const s = state.session; unlockAudio(); s.restEnd = Date.now() + restSec() * 1000; s.rang = false; save(); tick(); };
+  const setRest = v => { putSettings({rest: clamp(v, 5, 659)}); label(); mark(); };
+  const mark = () => $('#presets').querySelectorAll('[data-sec]').forEach(b => {
+    const on = restUI.edit ? +b.dataset.sec === restUI.sel : +b.dataset.sec === restSec();
+    b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  });
+  const savePresets = list => putSettings({presets: [...new Set(list)].sort((a, b) => a - b)});
+  function draw() {
+    $('#wheelBox').hidden = !restUI.open;
+    $('#presets').innerHTML = presets().map(v => `<button type="button" class="chip" data-sec="${v}">${mmss(v)}</button>`).join('')
+      + `<button type="button" class="chip ghost" id="editPresets">${restUI.edit ? '完成' : '編輯快捷鍵'}</button>`;
+    $('#presets').querySelectorAll('[data-sec]').forEach(b => b.onclick = () => {
+      const v = +b.dataset.sec;
+      if (restUI.edit) restUI.sel = v;
+      setRest(v);
+      if (restUI.edit) { draw(); return; }
+      place();
+      if (state.session.restEnd) start();
+    });
+    $('#editPresets').onclick = () => { restUI.edit = !restUI.edit; restUI.sel = null; if (restUI.edit) restUI.open = true; draw(); };
+    $('#restActions').innerHTML = restUI.edit
+      ? (restUI.sel === null ? '<button type="button" class="btn" id="addPreset">＋ 新增目前時間</button>'
+        : `<button type="button" class="btn danger" id="delPreset">刪除</button><button type="button" class="btn primary" id="updatePreset">更新時間</button>`)
+      : '<button type="button" class="btn" id="addPreset">＋ 快捷鍵</button><button type="button" class="btn primary" id="startRest">開始休息</button>';
+    const add = $('#addPreset');
+    if (add) add.onclick = () => {
+      const v = restSec();
+      if (presets().includes(v)) return toast('這個時間已經是快捷鍵');
+      if (presets().length >= 8) return toast('快捷鍵最多 8 個');
+      savePresets([...presets(), v]); draw(); toast(`已新增 ${mmss(v)}`);
+    };
+    // 選取快捷鍵後，轉動滾輪再按「更新時間」
+    if ($('#updatePreset')) $('#updatePreset').onclick = () => { const v = restSec(); savePresets(presets().map(x => x === restUI.sel ? v : x)); restUI.sel = null; draw(); toast('已更新'); };
+    if ($('#delPreset')) $('#delPreset').onclick = () => { savePresets(presets().filter(x => x !== restUI.sel)); restUI.sel = null; draw(); };
+    if ($('#startRest')) $('#startRest').onclick = start;
+    label(); mark(); place();
+  }
+  const changed = () => setRest(min.get() * 60 + sec.get());
+  min = makeWheel($('#wMin'), 11, false, changed);
+  sec = makeWheel($('#wSec'), 60, true, changed);
+  $('#restToggle').onclick = () => { restUI.open = !restUI.open; if (!restUI.open) { restUI.edit = false; restUI.sel = null; } draw(); };
+  draw();
+}
+
 function openSession() {
   const s = state.session;
   show(title(s), `<div class="muted">${esc(s.gym)}${s.machine ? ' ・ 器材編號 ' + esc(s.machine) : ''} ・ ${esc(s.date)}</div>
-    <label style="margin:12px 0">組間休息<select id="rest">${[30,45,60,90,120,150,180,240].map(v => `<option value="${v}" ${v === state.settings.rest ? 'selected' : ''}>${mmss(v)}</option>`).join('')}</select></label>
+    <div class="restbox">
+      <div class="row"><strong>組間休息</strong><button type="button" class="restnow" id="restToggle" aria-expanded="false"></button></div>
+      <div class="chips presets" id="presets" aria-label="快速計時"></div>
+      <div id="wheelBox" hidden>
+        <div class="wheels"><div class="wheel" id="wMin" role="listbox" tabindex="0" aria-label="分鐘"></div><span>分</span><div class="wheel" id="wSec" role="listbox" tabindex="0" aria-label="秒"></div><span>秒</span></div>
+        <div class="actions" id="restActions"></div>
+      </div>
+    </div>
     ${s.rows.map((x, i) => `<div class="session-set ${x.done ? 'done' : ''}" data-i="${i}"><span class="no">${i + 1}</span>
       <label>重量 (${esc(s.unit)})<input data-k="weight" type="number" step="any" min="0" inputmode="decimal" value="${esc(x.weight)}"></label>
       <label>次數<input data-k="reps" type="number" step="1" min="1" inputmode="numeric" value="${esc(x.reps)}"></label>
@@ -518,12 +634,12 @@ function openSession() {
       if (!x.done && !(num(x.reps) > 0)) return toast('先填次數');
       unlockAudio(); x.done = !x.done;
       row.classList.toggle('done', x.done); e.currentTarget.setAttribute('aria-pressed', x.done);
-      s.restEnd = x.done && s.rows.some(v => !v.done) ? Date.now() + state.settings.rest * 1000 : null; s.rang = false;
+      s.restEnd = x.done && s.rows.some(v => !v.done) ? Date.now() + restSec() * 1000 : null; s.rang = false;
       save(); tick();
     };
   });
   const redraw = () => { const top = modal.scrollTop; save(); openSession(); modal.scrollTop = top; };
-  $('#rest').onchange = e => putSettings({rest: +e.target.value});
+  setupRest();
   $('#more').onclick = () => { const l = s.rows.at(-1); s.rows.push({weight: l.weight, reps: l.reps, done: false}); redraw(); };
   $('#less').onclick = () => { if (s.rows.length > 1) { s.rows.pop(); redraw(); } };
   $('#plus').onclick = () => { s.restEnd = Math.max(s.restEnd, Date.now()) + 30000; s.rang = false; save(); tick(); };
