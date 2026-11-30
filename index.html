@@ -181,7 +181,7 @@ function groups() {
   }
   return [...m].map(([key, items]) => ({key, items, latest: items[0]}));
 }
-const setText = (s, unit) => `${s.weight === '' ? '自體重量' : esc(s.weight) + ' ' + esc(unit)} <small>× ${esc(s.reps)} 次 × ${esc(s.sets)} 組</small>`;
+const setText = (s, unit) => `${s.weight === '' ? '自體重量' : esc(s.weight) + ' ' + esc(unit)} <small>${s.reps ? `× ${esc(s.reps)} 次` : ''}${s.sets ? ` × ${esc(s.sets)} 組` : ''}</small>`;
 const setsHTML = r => r.sets.map(s => `<div class="setline">${setText(s, r.unit)}</div>`).join('');
 
 /* ---------- 提示 ---------- */
@@ -439,15 +439,15 @@ function openForm(record, preset) {
     </div>
     <div id="segs" style="margin-top:14px"></div>
     <button type="button" class="btn link" id="addSeg">＋ 加一組不同重量</button>
-    <div class="muted">自體重量的動作，重量留空即可。</div>
+    <div class="muted">自體重量的動作，重量留空即可；次數、組數沒記也可以留空。</div>
     <div class="actions">${record ? '<button type="button" class="btn danger" id="del">刪除</button>' : ''}<button class="btn primary">儲存</button></div>
   </form>`);
   const read = () => [...$('#segs').children].map(row => Object.fromEntries(['weight','reps','sets'].map(k => [k, row.querySelector(`[data-k=${k}]`).value.trim()])));
   const draw = () => {
     $('#segs').innerHTML = segs.map((s, i) => `<div class="seg">
       <label>重量<input data-k="weight" type="number" step="any" min="0" inputmode="decimal" value="${esc(s.weight)}"></label>
-      <label>次數<input data-k="reps" type="number" step="1" min="1" inputmode="numeric" required value="${esc(s.reps)}"></label>
-      <label>組數<input data-k="sets" type="number" step="1" min="1" max="30" inputmode="numeric" required value="${esc(s.sets)}"></label>
+      <label>次數<input data-k="reps" type="number" step="1" min="1" inputmode="numeric" value="${esc(s.reps)}"></label>
+      <label>組數<input data-k="sets" type="number" step="1" min="1" max="30" inputmode="numeric" value="${esc(s.sets)}"></label>
       <button type="button" class="btn" data-rm="${i}" aria-label="移除第 ${i + 1} 列" ${segs.length < 2 ? 'disabled' : ''}>×</button></div>`).join('');
     $('#segs').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { segs = read(); segs.splice(+b.dataset.rm, 1); draw(); });
   };
@@ -475,7 +475,7 @@ function startSession(key) {
   }
   const r = groups().find(g => g.key === key)?.latest;
   if (!r) return;
-  const rows = r.sets.flatMap(s => Array.from({length: Math.min(+s.sets || 1, 30)}, () => ({weight: s.weight, reps: s.reps, done: false})));
+  const rows = r.sets.flatMap(s => Array.from({length: Math.min(+s.sets || 3, 30)}, () => ({weight: s.weight, reps: s.reps, done: false})));
   state.session = {gym: r.gym, machine: r.machine, name: r.name, part: r.part, unit: r.unit, date: today(), rows, restEnd: null};
   save(); openSession();
 }
@@ -556,7 +556,7 @@ function series(items, metric, unit) {
     const w = num(s.weight);
     if (w === null) continue;
     const v = toUnit(w, r.unit, unit), prev = byDate.get(r.date) || 0;
-    byDate.set(r.date, metric === 'max' ? Math.max(prev, v) : prev + v * (+s.reps || 0) * (+s.sets || 0));
+    byDate.set(r.date, metric === 'max' ? Math.max(prev, v) : prev + v * (+s.reps || 0) * (+s.sets || 1));
   }
   return [...byDate].sort((a, b) => a[0].localeCompare(b[0])).map(([date, v]) => ({date, v: round(v)}));
 }
