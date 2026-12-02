@@ -54,7 +54,14 @@ label{font-size:13px;color:var(--muted);display:grid;gap:5px;min-width:0}
 .session-set.done input{background:var(--done)}
 .timer{position:sticky;bottom:6px;box-shadow:0 8px 24px #0006;background:var(--timer);color:#fff;border-radius:14px;padding:12px 14px;margin-top:12px;display:flex;align-items:center;gap:8px}
 .session-pad{height:84px}
-.timer strong{font-size:30px;font-variant-numeric:tabular-nums;margin-right:auto}
+.timer strong{font-size:30px;font-variant-numeric:tabular-nums;margin-right:auto;white-space:nowrap}
+#accountBtn{max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.timer.over strong{font-size:21px}
+.timer.over button{padding:6px 10px;font-size:14px}
+.confirm-back{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:50;padding:20px}
+.confirm-box{background:var(--card,#fff);color:inherit;border-radius:16px;padding:20px;max-width:340px;width:100%;box-shadow:0 12px 40px #0006}
+.confirm-box h3{margin:0 0 8px}
+.confirm-box .actions{margin-top:16px}
 .timer button{white-space:nowrap;border:1px solid #ffffff55;background:none;color:#fff;border-radius:9px;min-height:40px;padding:6px 12px}
 .timer.over{background:var(--ok)}
 .resume{margin-top:14px;border-color:var(--accent);background:var(--accent-soft)}
@@ -484,16 +491,40 @@ function openForm(record, preset) {
     </div>
     <div id="segs" style="margin-top:14px"></div>
     <button type="button" class="btn link" id="addSeg">＋ 加一組不同重量</button>
+    <label class="check-line" id="syncBox" hidden><input type="checkbox" id="fSync"><span id="syncTxt"></span></label>
     ${siblings.length ? `<label class="check-line"><input type="checkbox" id="fAll" checked><span>場館、器材編號、動作名稱、部位的修改，也套用到這個項目的其他 ${siblings.length} 筆紀錄</span></label>` : ''}
     <div class="muted">自體重量的動作，重量留空即可；次數、組數沒記也可以留空。</div>
     <div class="actions">${record ? '<button type="button" class="btn danger" id="del">刪除</button>' : ''}<button class="btn primary">儲存</button></div>
   </form>`);
   suggest($('#fGym'), q => allGyms().filter(g => g.toLowerCase().includes(q)).map(g => ({text: g, pick: () => { $('#fGym').value = g; }})));
+  suggest($('#fMachine'), q => {
+    const gy = $('#fGym').value.trim(), seen = new Set();
+    return groups().map(g => g.latest).filter(r => r.machine && r.machine.toLowerCase().includes(q) && !seen.has(r.gym + '|' + r.machine) && seen.add(r.gym + '|' + r.machine))
+      .sort((a, b) => (b.gym === gy) - (a.gym === gy))
+      .map(r => ({text: r.machine, sub: `${r.gym}${r.name ? ' ・ ' + r.name : ''}`, pick: () => {
+        $('#fMachine').value = r.machine;
+        if (!$('#fName').value.trim()) { $('#fName').value = r.name; $('#fPart').value = r.part; $('#fUnit').value = r.unit; }
+        refreshSync();
+      }}));
+  });
+  /* 同名動作在其他場館：可一併更新重量（器材編號保持各館原樣） */
+  const otherGyms = () => {
+    const n = $('#fName').value.trim().toLowerCase(), gy = $('#fGym').value.trim();
+    if (!n) return [];
+    return groups().map(g => g.latest).filter(r => r.name.trim().toLowerCase() === n && r.gym !== gy && r.id !== record?.id);
+  };
+  function refreshSync() {
+    const o = otherGyms(), box = $('#syncBox');
+    box.hidden = !o.length;
+    if (o.length) $('#syncTxt').textContent = `同步重量到其他場館的「${$('#fName').value.trim()}」（${[...new Set(o.map(r => r.gym))].join('、')}），器材編號維持各場館原本的`;
+  }
+  ['#fName', '#fGym'].forEach(id => $(id).addEventListener('input', refreshSync));
+  refreshSync();
   if (!record) suggest($('#fName'), q => groups().map(g => g.latest).filter(r => `${r.name} ${r.machine}`.toLowerCase().includes(q))
     .sort((a, b) => (b.gym === $('#fGym').value.trim()) - (a.gym === $('#fGym').value.trim()))
     .map(r => ({text: title(r), sub: `${r.gym}${r.machine ? ' ・ ' + r.machine : ''} ・ ${r.part}`, pick: () => {
       $('#fGym').value = r.gym; $('#fMachine').value = r.machine; $('#fName').value = r.name; $('#fPart').value = r.part; $('#fUnit').value = r.unit;
-      toast('已選用既有動作，儲存後會加到它的紀錄裡');
+      toast('已選用既有動作，儲存後會加到它的紀錄裡'); refreshSync();
     }})));
   const read = () => [...$('#segs').children].map(row => Object.fromEntries(['weight','reps','sets'].map(k => [k, row.querySelector(`[data-k=${k}]`).value.trim()])));
   const draw = () => {
@@ -522,7 +553,17 @@ function openForm(record, preset) {
       }
     }
     const same = !record && live().some(x => exKey(x) === exKey(r));
-    putRecord(r); modal.close(); toast(same ? `已加入「${title(r)}」的紀錄` : '已儲存');
+    let synced = 0;
+    if (!$('#syncBox').hidden && $('#fSync').checked) {
+      const seen = new Set();
+      otherGyms().forEach(o => {
+        if (seen.has(exKey(o))) return; seen.add(exKey(o));
+        if (record) putRecord({...o, sets: r.sets.map(x => ({...x})), unit: r.unit, updatedAt: Date.now()});
+        else putRecord({...o, id: uid(), createdAt: Date.now(), date: r.date, sets: r.sets.map(x => ({...x})), unit: r.unit});
+        synced++;
+      });
+    }
+    putRecord(r); modal.close(); toast((same ? `已加入「${title(r)}」的紀錄` : '已儲存') + (synced ? `，並同步 ${synced} 個其他場館` : ''));
   };
   if (record) $('#del').onclick = () => {
     putRecord({...record, deleted: true}); modal.close();
@@ -762,12 +803,27 @@ function openHistory(key, metric = 'max') {
 /* ---------- 場館管理 ---------- */
 function openGyms() {
   const used = g => live().some(r => r.gym === g);
-  show('管理場館', `${allGyms().map((g, i) => `<div class="row history"><span>${esc(g)}</span><span><button class="btn link" data-ren="${i}">改名</button>${used(g) ? '' : `<button class="btn link danger" data-rm="${i}">刪除</button>`}</span></div>`).join('') || '<p class="muted">還沒有場館</p>'}
+  show('管理場館', `${allGyms().map((g, i) => `<div class="row history"><span>${esc(g)}</span><span><button class="btn link" data-ren="${i}">改名</button><button class="btn link danger" data-rm="${i}">刪除</button></span></div>`).join('') || '<p class="muted">還沒有場館</p>'}
     <form id="gymForm" class="actions"><input id="newGym" placeholder="新場館名稱" aria-label="新場館名稱" required><button class="btn primary" style="flex:0 0 auto">新增</button></form>
-    <p class="muted">有紀錄的場館不能刪除，可以改名。</p>`);
+    <p class="muted">刪除有紀錄的場館，會連同該場館的所有紀錄一起刪除。</p>`);
   const list = allGyms();
   $('#gymForm').onsubmit = e => { e.preventDefault(); const g = $('#newGym').value.trim(); if (!g || g === '全部') return; if (!list.includes(g)) putSettings({gyms: [...list, g]}); openGyms(); };
-  modal.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { putSettings({gyms: list.filter(g => g !== list[+b.dataset.rm])}); openGyms(); });
+  modal.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
+    const g = list[+b.dataset.rm], recs = live().filter(r => r.gym === g);
+    const doDel = () => {
+      recs.forEach(r => putRecord({...r, deleted: true}));
+      if (state.session?.gym === g) { state.session = null; save(); }
+      putSettings({gyms: state.settings.gyms.filter(x => x !== g)});
+      openGyms(); render();
+      if (recs.length) toast(`已刪除「${g}」與 ${recs.length} 筆紀錄`, () => { recs.forEach(r => putRecord({...r, deleted: false})); putSettings({gyms: [...new Set([...state.settings.gyms, g])]}); openGyms(); render(); });
+    };
+    if (!recs.length) return doDel();
+    const back = document.createElement('div'); back.className = 'confirm-back';
+    back.innerHTML = `<div class="confirm-box" role="alertdialog" aria-modal="true"><h3>刪除「${esc(g)}」？</h3><p>這樣會刪除「${esc(g)}」的所有紀錄（共 ${recs.length} 筆），此場館的資料都會消失。</p><div class="actions"><button type="button" class="btn" id="cNo">取消</button><button type="button" class="btn danger" id="cYes">確認刪除</button></div></div>`;
+    modal.appendChild(back);
+    back.querySelector('#cNo').onclick = () => back.remove();
+    back.querySelector('#cYes').onclick = () => { back.remove(); doDel(); };
+  });
   modal.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => {
     const old = list[+b.dataset.ren], next = prompt('新的場館名稱', old)?.trim();
     if (!next || next === old || next === '全部') return;
@@ -853,7 +909,7 @@ const sync = (() => {
       auth = fb.getAuth(app); db = fb.getFirestore(app);
       fb.onAuthStateChanged(auth, u => {
         stops.forEach(f => f()); stops = []; user = u;
-        $('#accountBtn').textContent = u ? '帳號' : '登入';
+        label(u);
         if (!u) return status('尚未登入，只存在這台裝置');
         if (state.owner && state.owner !== u.uid) {
           localStorage.setItem(KEY + '-previous-account', JSON.stringify(state));
@@ -864,6 +920,7 @@ const sync = (() => {
     } catch (err) { failed = true; fail(err); }
   }
   const messages = {'auth/invalid-credential':'Email 或密碼不正確','auth/email-already-in-use':'這個 Email 已經註冊過，請直接登入','auth/weak-password':'密碼至少 6 個字元','auth/invalid-email':'Email 格式不正確','auth/popup-blocked':'瀏覽器擋住了登入視窗，請允許彈出式視窗後再按一次','auth/unauthorized-domain':'這個網址還沒加入 Firebase 的授權網域（見 README）','auth/network-request-failed':'網路連線失敗','auth/operation-not-allowed':'Firebase 尚未啟用這個登入方式','auth/admin-restricted-operation':'目前不開放註冊新帳號','auth/operation-not-supported-in-this-environment':'這個瀏覽器不支援登入，請改用 Chrome 或 Safari 開啟網站','auth/account-exists-with-different-credential':'這個 Email 已用其他方式註冊，請用原本的方式登入，再到「帳號」連結','auth/credential-already-in-use':'這個帳號已經綁在另一組紀錄上，無法連結','auth/requires-recent-login':'請先登出再重新登入，然後再連結一次','auth/too-many-requests':'嘗試太多次，請稍後再試'};
+  const label = u => { const b = $('#accountBtn'); b.textContent = u ? (u.displayName || '帳號') : '登入'; b.title = u ? (u.email || '') : ''; };
   const PROVIDERS = {'google.com':'Google', 'apple.com':'Apple', password:'Email／密碼'};
   const social = () => window.APPLE_SIGNIN === true ? ['google.com', 'apple.com'] : ['google.com'];
   function provider(id) {
@@ -882,7 +939,8 @@ const sync = (() => {
   function account() {
     const have = user.providerData.map(p => p.providerId);
     const more = social().filter(id => !have.includes(id));
-    show('帳號', `<p>已登入 ${esc(user.email || '（沒有 Email）')}</p><p class="muted">可用的登入方式：${have.map(id => esc(PROVIDERS[id] || id)).join('、')}</p>${more.map(id => `<button type="button" class="btn block" data-link="${id}">連結 ${PROVIDERS[id]} 帳號</button>`).join('')}<p class="muted" id="loginError"></p><button type="button" class="btn block" id="out">登出</button>`);
+    show('帳號', `<form id="nameForm" class="actions" style="margin-bottom:10px"><input id="uname" maxlength="20" value="${esc(user.displayName || '')}" placeholder="使用者名稱" aria-label="使用者名稱"><button class="btn primary" style="flex:0 0 auto">儲存名稱</button></form><p>已登入 ${esc(user.email || '（沒有 Email）')}</p><p class="muted">可用的登入方式：${have.map(id => esc(PROVIDERS[id] || id)).join('、')}</p>${more.map(id => `<button type="button" class="btn block" data-link="${id}">連結 ${PROVIDERS[id]} 帳號</button>`).join('')}<p class="muted" id="loginError"></p><button type="button" class="btn block" id="out">登出</button>`);
+    $('#nameForm').onsubmit = e => { e.preventDefault(); attempt(() => fb.updateProfile(user, {displayName: $('#uname').value.trim() || null}), () => { label(user); toast('已更新使用者名稱'); }); };
     modal.querySelectorAll('[data-link]').forEach(btn => btn.onclick = () => attempt(() => fb.linkWithPopup(user, provider(btn.dataset.link)), () => { account(); toast('已連結，之後可以用它登入'); }));
     $('#out').onclick = () => { fb.signOut(auth); modal.close(); };
   }
