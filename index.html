@@ -52,9 +52,10 @@ label{font-size:13px;color:var(--muted);display:grid;gap:5px;min-width:0}
 .check{height:44px;border-radius:10px;border:2px solid var(--line);background:var(--field);font-size:22px;color:transparent}
 .session-set.done .check{background:var(--ok);border-color:var(--ok);color:#fff}
 .session-set.done input{background:var(--done)}
-.timer{position:sticky;bottom:-20px;background:var(--timer);color:#fff;border-radius:14px;padding:12px 14px;margin-top:12px;display:flex;align-items:center;gap:8px}
+.timer{position:sticky;bottom:6px;box-shadow:0 8px 24px #0006;background:var(--timer);color:#fff;border-radius:14px;padding:12px 14px;margin-top:12px;display:flex;align-items:center;gap:8px}
+.session-pad{height:84px}
 .timer strong{font-size:30px;font-variant-numeric:tabular-nums;margin-right:auto}
-.timer button{border:1px solid #ffffff55;background:none;color:#fff;border-radius:9px;min-height:40px;padding:6px 12px}
+.timer button{white-space:nowrap;border:1px solid #ffffff55;background:none;color:#fff;border-radius:9px;min-height:40px;padding:6px 12px}
 .timer.over{background:var(--ok)}
 .resume{margin-top:14px;border-color:var(--accent);background:var(--accent-soft)}
 .history{border-top:1px solid var(--line);padding:12px 0}
@@ -105,13 +106,18 @@ dialog .btn.block + .btn.block, dialog .actions + .btn.block, dialog p + .btn.bl
 .presets{margin-top:4px;flex-wrap:wrap;overflow:visible}
 .chip.ghost{border-style:dashed;color:var(--muted);background:none}
 .wheels{position:relative;display:flex;justify-content:center;align-items:center;gap:8px;margin-top:10px}
-.wheels::before{content:"";position:absolute;left:8%;right:8%;top:72px;height:36px;border-radius:10px;background:var(--switch);pointer-events:none}
-.wheel{position:relative;width:76px;height:180px;overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;perspective:400px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y;border-radius:10px}
+.wheels::before{content:"";position:absolute;left:18%;right:18%;top:72px;height:36px;border-radius:10px;background:var(--switch);pointer-events:none}
+.wheel{position:relative;width:140px;height:180px;overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain;perspective:400px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:pan-y;border-radius:10px}
 .wheel::-webkit-scrollbar{display:none}
 .wheel::before,.wheel::after{content:"";display:block;height:72px}
-.wheel div{height:36px;line-height:36px;text-align:center;font-size:23px;font-variant-numeric:tabular-nums;scroll-snap-align:center}
+.wheel div{height:36px;line-height:36px;text-align:center;font-size:25px;font-variant-numeric:tabular-nums;scroll-snap-align:center}
 .wheel.dragging{scroll-snap-type:none;cursor:grabbing}
 .wheels span{position:relative;color:var(--muted);font-size:14px}
+.suggest{position:absolute;left:0;right:0;top:100%;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px #0004;overflow:hidden;margin-top:4px}
+.suggest button{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);padding:10px 12px;min-height:44px}
+.suggest button:first-child{border-top:0}
+.suggest small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+#form label{position:relative}
 </style>
 </head>
 <body>
@@ -449,6 +455,18 @@ function show(heading, html) {
 modal.addEventListener('close', () => { if (modal.open) return; modal.innerHTML = ''; document.body.appendChild(toastEl); render(); });
 
 /* ---------- 新增／修改紀錄 ---------- */
+// 輸入關鍵字（任何位置符合都算）就列出選項
+function suggest(input, find) {
+  const box = document.createElement('div'); box.className = 'suggest'; box.hidden = true; input.after(box);
+  const draw = () => {
+    const q = input.value.trim().toLowerCase();
+    const list = q ? find(q).slice(0, 6) : [];
+    box.hidden = !list.length || (list.length === 1 && list[0].text.toLowerCase() === q && !list[0].sub);
+    box.innerHTML = list.map((x, i) => `<button type="button" data-i="${i}"><span>${esc(x.text)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</button>`).join('');
+    box.querySelectorAll('button').forEach(b => b.onpointerdown = e => { e.preventDefault(); list[+b.dataset.i].pick(); box.hidden = true; });
+  };
+  input.addEventListener('input', draw); input.addEventListener('blur', () => box.hidden = true);
+}
 function openForm(record, preset) {
   const base = record || preset || {};
   const gym = base.gym || (state.prefs.gym !== '全部' ? state.prefs.gym : '');
@@ -457,10 +475,9 @@ function openForm(record, preset) {
   const siblings = record ? live().filter(r => r.id !== record.id && exKey(r) === exKey(record)) : [];
   show(record ? '修改紀錄' : '新增紀錄', `<form id="form">
     <div class="grid">
-      <label class="full">場館<input id="fGym" list="gymList" required value="${esc(gym)}" placeholder="例如：○○健身房 分店名"></label>
-      <datalist id="gymList">${allGyms().map(g => `<option value="${esc(g)}">`).join('')}</datalist>
+      <label class="full">場館<input id="fGym" required autocomplete="off" value="${esc(gym)}" placeholder="例如：○○健身房 分店名"></label>
       <label>器材編號<input id="fMachine" value="${esc(base.machine)}"></label>
-      <label>動作名稱（選填）<input id="fName" value="${esc(base.name)}" placeholder="例如：滑輪下拉"></label>
+      <label>動作名稱（選填）<input id="fName" autocomplete="off" value="${esc(base.name)}" placeholder="輸入關鍵字，可選已有的動作"></label>
       <label>部位<select id="fPart">${[...new Set([...PARTS, part])].map(p => `<option ${p === part ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
       <label>單位<select id="fUnit">${['kg','lb'].map(u => `<option ${u === (base.unit || 'kg') ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <label class="full">日期<input id="fDate" type="date" required value="${esc(record?.date || today())}"></label>
@@ -471,6 +488,13 @@ function openForm(record, preset) {
     <div class="muted">自體重量的動作，重量留空即可；次數、組數沒記也可以留空。</div>
     <div class="actions">${record ? '<button type="button" class="btn danger" id="del">刪除</button>' : ''}<button class="btn primary">儲存</button></div>
   </form>`);
+  suggest($('#fGym'), q => allGyms().filter(g => g.toLowerCase().includes(q)).map(g => ({text: g, pick: () => { $('#fGym').value = g; }})));
+  if (!record) suggest($('#fName'), q => groups().map(g => g.latest).filter(r => `${r.name} ${r.machine}`.toLowerCase().includes(q))
+    .sort((a, b) => (b.gym === $('#fGym').value.trim()) - (a.gym === $('#fGym').value.trim()))
+    .map(r => ({text: title(r), sub: `${r.gym}${r.machine ? ' ・ ' + r.machine : ''} ・ ${r.part}`, pick: () => {
+      $('#fGym').value = r.gym; $('#fMachine').value = r.machine; $('#fName').value = r.name; $('#fPart').value = r.part; $('#fUnit').value = r.unit;
+      toast('已選用既有動作，儲存後會加到它的紀錄裡');
+    }})));
   const read = () => [...$('#segs').children].map(row => Object.fromEntries(['weight','reps','sets'].map(k => [k, row.querySelector(`[data-k=${k}]`).value.trim()])));
   const draw = () => {
     $('#segs').innerHTML = segs.map((s, i) => `<div class="seg">
@@ -497,7 +521,8 @@ function openForm(record, preset) {
         if (state.session && exKey(state.session) === exKey(record) && (all || !siblings.length)) Object.assign(state.session, patch);
       }
     }
-    putRecord(r); modal.close(); toast('已儲存');
+    const same = !record && live().some(x => exKey(x) === exKey(r));
+    putRecord(r); modal.close(); toast(same ? `已加入「${title(r)}」的紀錄` : '已儲存');
   };
   if (record) $('#del').onclick = () => {
     putRecord({...record, deleted: true}); modal.close();
@@ -543,8 +568,8 @@ const presets = () => state.settings.presets ?? [90, 120];
 const restUI = {open: false, edit: false, sel: null};
 const ROW = 36;
 // 仿 iPhone 計時器的滾輪：手指滑動、滑鼠滾輪／拖曳、點選、方向鍵都可以
-function makeWheel(el, count, pad, onChange) {
-  el.innerHTML = Array.from({length: count}, (_, i) => `<div role="option" data-n="${i}">${pad ? String(i).padStart(2, '0') : i}</div>`).join('');
+function makeWheel(el, count, label, onChange) {
+  el.innerHTML = Array.from({length: count}, (_, i) => `<div role="option" data-n="${i}">${label(i)}</div>`).join('');
   const items = [...el.children];
   let value = 0, timer, drag = null, moved = false;
   const index = () => clamp(Math.round(el.scrollTop / ROW), 0, count - 1);
@@ -572,8 +597,8 @@ function makeWheel(el, count, pad, onChange) {
   return {get: index, set: n => { value = n; go(n); look(); }};
 }
 function setupRest() {
-  let min, sec;
-  const place = () => { if (restUI.open) { min.set(Math.floor(restSec() / 60)); sec.set(restSec() % 60); } };
+  let wheel;
+  const place = () => { if (restUI.open) wheel.set(Math.round(restSec() / 5) - 1); };
   const label = () => { $('#restToggle').textContent = mmss(restSec()) + (restUI.open ? ' ▴' : ' ▾'); $('#restToggle').setAttribute('aria-expanded', restUI.open); };
   const start = () => { const s = state.session; unlockAudio(); s.restEnd = Date.now() + restSec() * 1000; s.rang = false; save(); tick(); };
   const setRest = v => { putSettings({rest: clamp(v, 5, 659)}); label(); mark(); };
@@ -612,9 +637,7 @@ function setupRest() {
     if ($('#startRest')) $('#startRest').onclick = start;
     label(); mark(); place();
   }
-  const changed = () => setRest(min.get() * 60 + sec.get());
-  min = makeWheel($('#wMin'), 11, false, changed);
-  sec = makeWheel($('#wSec'), 60, true, changed);
+  wheel = makeWheel($('#wTime'), 120, i => mmss((i + 1) * 5), () => setRest((wheel.get() + 1) * 5));
   $('#restToggle').onclick = () => { restUI.open = !restUI.open; if (!restUI.open) { restUI.edit = false; restUI.sel = null; } draw(); };
   draw();
 }
@@ -626,7 +649,7 @@ function openSession() {
       <div class="row"><strong>組間休息</strong><button type="button" class="restnow" id="restToggle" aria-expanded="false"></button></div>
       <div class="chips presets" id="presets" aria-label="快速計時"></div>
       <div id="wheelBox" hidden>
-        <div class="wheels"><div class="wheel" id="wMin" role="listbox" tabindex="0" aria-label="分鐘"></div><span>分</span><div class="wheel" id="wSec" role="listbox" tabindex="0" aria-label="秒"></div><span>秒</span></div>
+        <div class="wheels"><div class="wheel" id="wTime" role="listbox" tabindex="0" aria-label="休息時間，上下滑動調整"></div></div>
         <div class="actions" id="restActions"></div>
       </div>
     </div>
@@ -636,6 +659,7 @@ function openSession() {
       <button class="check" aria-pressed="${x.done}" aria-label="第 ${i + 1} 組完成">✓</button></div>`).join('')}
     <div class="row"><button class="btn link" id="more">＋ 加一組</button><button class="btn link" id="less">－ 移除最後一組</button></div>
     <div class="actions"><button class="btn danger" id="drop">放棄</button><button class="btn primary" id="finish">結束並儲存</button></div>
+    <div class="session-pad"></div>
     <div class="timer" id="timer" hidden><strong id="timeLeft" aria-live="off"></strong><button id="plus">+30 秒</button><button id="skip">關閉</button></div>`);
   modal.querySelectorAll('.session-set').forEach(row => {
     const x = s.rows[+row.dataset.i];
