@@ -108,6 +108,7 @@ input.scanned,select.scanned{border-color:var(--accent);background:var(--accent-
 .warn{color:var(--danger);font-size:13px;margin:8px 0 0}
 .grid.three{grid-template-columns:1fr 1fr 1fr;gap:8px}
 #partChips{display:grid;grid-template-columns:1.4fr repeat(6,1fr);gap:6px;overflow:visible}
+.search{width:100%;margin-top:10px;border-radius:24px;padding:11px 16px;min-height:44px;border:1px solid var(--line);background:var(--field);color:var(--ink)}
 #partChips .chip{padding:7px 0;min-width:0}
 dialog .btn.block + .btn.block, dialog .actions + .btn.block, dialog p + .btn.block { margin-top: 10px; }
 [hidden]{display:none!important}
@@ -151,6 +152,7 @@ dialog .btn.block + .btn.block, dialog .actions + .btn.block, dialog p + .btn.bl
     <div id="bodyInfo"></div>
   </section>
   <div class="chips sub" id="partChips" aria-label="部位"></div>
+  <input type="search" id="q" class="search" placeholder="搜尋動作名稱或器材編號" aria-label="搜尋動作名稱或器材編號" autocomplete="off" enterkeyhint="search">
   <p class="muted" id="count"></p>
   <section id="inbodyPanel" aria-label="InBody 趨勢與歷史" hidden></section>
   <section class="list" id="list"></section>
@@ -262,13 +264,16 @@ function render() {
   chips($('#gymChips'), gyms, state.prefs.gym, v => { state.prefs.gym = v; save(); render(); });
   chips($('#partChips'), ['全部', ...PARTS], state.prefs.part, selectPart);
   const {gym, part} = state.prefs;
-  const list = groups().filter(g => (gym === '全部' || g.latest.gym === gym) && (part === '全部' || g.latest.part === part));
+  const terms = $('#q').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = terms.length
+    ? groups().filter(g => { const r = g.latest, t = `${r.name} ${r.machine} ${r.gym} ${r.part}`.toLowerCase(); return terms.every(w => t.includes(w)); })
+    : groups().filter(g => (gym === '全部' || g.latest.gym === gym) && (part === '全部' || g.latest.part === part));
   renderBody();
   const inbody = state.prefs.mode === 'inbody';
-  $('#gymChips').hidden = $('#count').hidden = inbody || !live().length;
+  $('#gymChips').hidden = $('#count').hidden = $('#q').hidden = inbody || !live().length;
   $('#partChips').hidden = $('#list').hidden = $('main footer').hidden = $('.addbar').hidden = inbody;
   renderInbody();
-  $('#count').textContent = list.length + ' 個器材／動作';
+  $('#count').textContent = terms.length ? `搜尋結果 ${list.length} 個（不受場館、部位篩選限制）` : list.length + ' 個器材／動作';
   $('#list').innerHTML = list.map(g => {
     const r = g.latest, k = esc(g.key);
     return `<article class="card">
@@ -278,7 +283,7 @@ function render() {
       <div class="sets" ${openCards.has(g.key) ? '' : 'hidden'}>${setsHTML(r)}</div>
       <div class="actions"><button class="btn primary" data-start="${k}">開始訓練</button><button class="btn" data-history="${k}">記錄</button><button class="btn" data-editcard="${k}">編輯</button></div>
     </article>`;
-  }).join('') || `<div class="empty">${live().length ? '這個分類還沒有紀錄' : '還沒有紀錄<br>按下方「新增紀錄」記第一筆'}</div>`;
+  }).join('') || `<div class="empty">${terms.length ? '找不到符合的動作，換個關鍵字試試' : live().length ? '這個分類還沒有紀錄' : '還沒有紀錄<br>按下方「新增紀錄」記第一筆'}</div>`;
   $('#list').querySelectorAll('[data-fold]').forEach(b => b.onclick = () => {
     const key = groups().find(g => esc(g.key) === b.dataset.fold)?.key ?? b.dataset.fold, sets = b.closest('.card').querySelector('.sets');
     const open = sets.hidden; sets.hidden = !open; open ? openCards.add(key) : openCards.delete(key);
@@ -1051,6 +1056,7 @@ $('#addBtn').onclick = () => openForm();
 $('#gymBtn').onclick = openGyms;
 $('#accountBtn').onclick = () => sync.open();
 window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { state = JSON.parse(e.newValue); migrate(); if (!modal.open) render(); } });
+$('#q').addEventListener('input', render);
 render();
 sync.init();
 </script>
