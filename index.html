@@ -44,7 +44,11 @@ input,select{width:100%;min-width:0;border:1px solid var(--line);background:var(
 .drop-row .no{color:var(--accent-text);text-align:center}
 .drop-row .btn{min-height:40px;padding:0}
 .session-set .adddrop{justify-self:start;min-height:34px;padding:2px 0}
-.seg .dropsf{grid-column:1/-1}
+.dropbox{margin:6px 0 4px 22px;padding-left:12px;border-left:3px solid var(--accent);display:grid;gap:6px}
+.drow{display:grid;grid-template-columns:1fr 1fr 44px;gap:8px;align-items:end}
+.dropbox>.link{justify-self:start;min-height:34px;padding:2px 0}
+.segwrap{margin-top:8px}
+.segwrap .seg{margin-top:0}
 .setline small{font-size:13px;font-weight:400;color:var(--muted)}
 .actions{display:flex;gap:8px;margin-top:12px}.actions>*{flex:1}
 .empty{text-align:center;color:var(--muted);padding:48px 16px}
@@ -225,16 +229,6 @@ function groups() {
 }
 const setText = (s, unit) => `${s.weight === '' ? '自體重量' : esc(s.weight) + ' ' + esc(unit)} <small>${s.reps ? `× ${esc(s.reps)} 次` : ''}${s.sets ? ` × ${esc(s.sets)} 組` : ''}</small>`;
 const dropText = d => `${d.weight === '' || d.weight == null ? '自體' : esc(d.weight)}${d.reps ? ' × ' + esc(d.reps) : ''}`;
-const dropsStr = ds => (ds || []).map(d => `${d.weight ?? ''}${d.reps ? '×' + d.reps : ''}`).join(', ');
-function parseDrops(t) {
-  const out = [];
-  for (const p of String(t || '').split(/[,，、;；\s]+/).filter(Boolean)) {
-    const m = p.match(/^(\d+(?:\.\d+)?)?(?:[x×*＊]\s*(\d+))?$/i);
-    if (!m || (!m[1] && !m[2])) return null;
-    out.push({weight: m[1] || '', reps: m[2] || ''});
-  }
-  return out;
-}
 const setsHTML = r => r.sets.map(s => s.drops?.length
   ? `<div class="setline">${esc(s.weight)} ${esc(r.unit)} <small>× ${esc(s.reps)} 次</small><div class="dropline">${s.drops.map(d => `↓ ${dropText(d)}`).join('　')}</div></div>`
   : `<div class="setline">${setText(s, r.unit)}</div>`).join('');
@@ -278,7 +272,7 @@ function render() {
     const r = g.latest, k = esc(g.key);
     return `<article class="card">
       <div class="row"><h3>${esc(title(r))}</h3><span class="tag">${esc(r.part)}</span></div>
-      <div class="muted">${esc(r.gym)}${r.machine ? ' ・ 器材編號 ' + esc(r.machine) : ''}</div>
+      <div class="muted">${esc(r.gym)}${r.machine ? ' ・ 器材 ' + esc(r.machine) : ''}</div>
       <div class="row lastrow"><span class="muted">上次：${esc(r.date)}${r.date === today() ? '（今天）' : ''}</span><button type="button" class="btn link fold" data-fold="${k}" aria-expanded="${openCards.has(g.key)}">${openCards.has(g.key) ? '收起重量 ▴' : '看重量 ▾'}</button></div>
       <div class="sets" ${openCards.has(g.key) ? '' : 'hidden'}>${setsHTML(r)}</div>
       <div class="actions"><button class="btn primary" data-start="${k}">開始訓練</button><button class="btn" data-history="${k}">記錄</button><button class="btn" data-editcard="${k}">編輯</button></div>
@@ -512,13 +506,13 @@ function openForm(record, preset) {
   const base = record || preset || {};
   const gym = base.gym || (state.prefs.gym !== '全部' ? state.prefs.gym : '');
   const part = base.part || (state.prefs.part !== '全部' ? state.prefs.part : '背');
-  let segs = (record?.sets || [{weight:'', reps:'', sets:''}]).map(s => ({...s, drops: dropsStr(s.drops)}));
+  let segs = (record?.sets || [{weight:'', reps:'', sets:''}]).map(s => ({...s, drops: (s.drops || []).map(d => ({...d}))}));
   const siblings = record ? live().filter(r => r.id !== record.id && exKey(r) === exKey(record)) : [];
   show(record ? '修改紀錄' : '新增紀錄', `<form id="form">
     <div class="grid">
       <label class="full">場館<input id="fGym" required autocomplete="off" value="${esc(gym)}" placeholder="例如：○○健身房 分店名"></label>
       <label>器材編號<input id="fMachine" value="${esc(base.machine)}"></label>
-      <label>動作名稱（選填）<input id="fName" autocomplete="off" value="${esc(base.name)}" placeholder="輸入關鍵字，可選已有的動作"></label>
+      <label>動作名稱（選填）<input id="fName" autocomplete="off" value="${esc(base.name)}"></label>
       <label>部位<select id="fPart">${[...new Set([...PARTS, part])].map(p => `<option ${p === part ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
       <label>單位<select id="fUnit">${['kg','lb'].map(u => `<option ${u === (base.unit || 'kg') ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <label class="full">日期<input id="fDate" type="date" required value="${esc(record?.date || today())}"></label>
@@ -560,24 +554,34 @@ function openForm(record, preset) {
       $('#fGym').value = r.gym; $('#fMachine').value = r.machine; $('#fName').value = r.name; $('#fPart').value = r.part; $('#fUnit').value = r.unit;
       toast('已選用既有動作，儲存後會加到它的紀錄裡'); refreshSync();
     }})));
-  const read = () => [...$('#segs').children].map(row => Object.fromEntries(['weight','reps','sets','drops'].map(k => [k, row.querySelector(`[data-k=${k}]`).value.trim()])));
+  const val = (row, k) => row.querySelector(`[data-k=${k}]`).value.trim();
+  const read = () => [...$('#segs').children].map(w => {
+    const row = w.querySelector('.seg');
+    return {weight: val(row, 'weight'), reps: val(row, 'reps'), sets: val(row, 'sets'),
+      drops: [...w.querySelectorAll('.drow')].map(d => ({weight: val(d, 'weight'), reps: val(d, 'reps')}))};
+  });
   const draw = () => {
-    $('#segs').innerHTML = segs.map((s, i) => `<div class="seg">
+    $('#segs').innerHTML = segs.map((s, i) => `<div class="segwrap"><div class="seg">
       <label>重量<input data-k="weight" type="number" step="any" min="0" inputmode="decimal" value="${esc(s.weight)}"></label>
       <label>次數<input data-k="reps" type="number" step="1" min="1" inputmode="numeric" value="${esc(s.reps)}"></label>
       <label>組數<input data-k="sets" type="number" step="1" min="1" max="30" inputmode="numeric" value="${esc(s.sets)}"></label>
-      <button type="button" class="btn" data-rm="${i}" aria-label="移除第 ${i + 1} 列" ${segs.length < 2 ? 'disabled' : ''}>×</button>
-      <label class="dropsf">遞減（選填，例如 30×5, 25×4）<input data-k="drops" autocomplete="off" value="${esc(s.drops || '')}" placeholder="這一組力竭後降重量接著做"></label></div>`).join('');
+      <button type="button" class="btn" data-rm="${i}" aria-label="移除第 ${i + 1} 列" ${segs.length < 2 ? 'disabled' : ''}>×</button></div>
+      <div class="dropbox">${(s.drops || []).map((d, j) => `<div class="drow">
+        <label>↓ 遞減重量<input data-k="weight" type="number" step="any" min="0" inputmode="decimal" value="${esc(d.weight)}"></label>
+        <label>次數<input data-k="reps" type="number" step="1" min="1" inputmode="numeric" value="${esc(d.reps)}"></label>
+        <button type="button" class="btn" data-rmdrop="${i}.${j}" aria-label="移除這個遞減">×</button></div>`).join('')}
+        <button type="button" class="btn link" data-adddrop="${i}">＋ 遞減</button></div></div>`).join('');
     $('#segs').querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { segs = read(); segs.splice(+b.dataset.rm, 1); draw(); });
+    $('#segs').querySelectorAll('[data-adddrop]').forEach(b => b.onclick = () => { segs = read(); segs[+b.dataset.adddrop].drops.push({weight: '', reps: ''}); draw(); });
+    $('#segs').querySelectorAll('[data-rmdrop]').forEach(b => b.onclick = () => { const [a, c] = b.dataset.rmdrop.split('.').map(Number); segs = read(); segs[a].drops.splice(c, 1); draw(); });
   };
   draw();
-  $('#addSeg').onclick = () => { segs = read(); segs.push({weight:'', reps: segs.at(-1).reps, sets:''}); draw(); };
+  $('#addSeg').onclick = () => { segs = read(); segs.push({weight:'', reps: segs.at(-1).reps, sets:'', drops: []}); draw(); };
   $('#form').onsubmit = e => {
     e.preventDefault();
     const r = {id: record?.id || uid(), createdAt: record?.createdAt || Date.now(), gym: $('#fGym').value.trim(), machine: $('#fMachine').value.trim(), name: $('#fName').value.trim(), part: $('#fPart').value, unit: $('#fUnit').value, date: $('#fDate').value, sets: []};
     for (const x of read()) {
-      const d = parseDrops(x.drops);
-      if (!d) return toast('遞減格式不對，請寫成 30×5, 25×4');
+      const d = x.drops.filter(q => q.weight !== '' || q.reps !== '');
       r.sets.push({weight: x.weight, reps: x.reps, sets: x.sets, ...(d.length ? {drops: d} : {})});
     }
     if (!r.gym) return toast('請填場館');
@@ -725,7 +729,7 @@ function setupRest() {
 
 function openSession() {
   const s = state.session;
-  show(title(s), `<div class="muted">${esc(s.gym)}${s.machine ? ' ・ 器材編號 ' + esc(s.machine) : ''} ・ ${esc(s.date)}</div>
+  show(title(s), `<div class="muted">${esc(s.gym)}${s.machine ? ' ・ 器材 ' + esc(s.machine) : ''} ・ ${esc(s.date)}</div>
     <div class="restbox">
       <div class="row"><strong>組間休息</strong><button type="button" class="restnow" id="restToggle" aria-expanded="false"></button></div>
       <div class="chips presets" id="presets" aria-label="快速計時"></div>
@@ -837,7 +841,7 @@ function openHistory(key, metric = 'max') {
   const g = groups().find(g => g.key === key);
   if (!g) return modal.close();
   const unit = g.latest.unit;
-  show(title(g.latest), `<div class="muted">${esc(g.latest.gym)}${g.latest.machine ? ' ・ 器材編號 ' + esc(g.latest.machine) : ''}</div>
+  show(title(g.latest), `<div class="muted">${esc(g.latest.gym)}${g.latest.machine ? ' ・ 器材 ' + esc(g.latest.machine) : ''}</div>
     <div class="chips sub" id="metric"></div>
     <div class="muted">${metric === 'max' ? '每天的最大重量' : '每天的總訓練量（重量 × 次數 × 組數）'}，單位 ${unit}</div>
     <div class="chart" id="chart"></div>
