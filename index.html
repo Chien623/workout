@@ -44,7 +44,9 @@ input,select{width:100%;min-width:0;border:1px solid var(--line);background:var(
 .drop-row .no{color:var(--accent-text);text-align:center}
 .drop-row .btn{min-height:40px;padding:0}
 .session-set .adddrop{justify-self:start;min-height:34px;padding:2px 0}
-.dropbox{margin:6px 0 4px 22px;padding-left:12px;border-left:3px solid var(--accent);display:grid;gap:6px}
+.dropbox{margin:6px 0 4px 22px;padding-left:12px;border-left:3px solid transparent;display:grid;gap:6px}
+.dropbox:has(.drow){border-left-color:var(--accent)}
+input[type=date]{-webkit-appearance:none;appearance:none;min-width:0;width:100%;max-width:100%;box-sizing:border-box}
 .drow{display:grid;grid-template-columns:1fr 1fr 44px;gap:8px;align-items:end}
 .dropbox>.link{justify-self:start;min-height:34px;padding:2px 0}
 .segwrap{margin-top:8px}
@@ -70,6 +72,10 @@ label{font-size:13px;color:var(--muted);display:grid;gap:5px;min-width:0}
 .session-pad{height:84px}
 .timer strong{font-size:30px;font-variant-numeric:tabular-nums;margin-right:auto;white-space:nowrap}
 #accountBtn{max-width:9em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.timer.over #ios{display:none}
+.timer{gap:6px}
+.timer button{padding-left:10px;padding-right:10px}
+.timer:not(.over) strong{font-size:26px}
 .timer.over strong{font-size:21px}
 .timer.over button{padding:6px 10px;font-size:14px}
 .confirm-back{position:fixed;inset:0;background:#0008;display:grid;place-items:center;z-index:50;padding:20px}
@@ -512,7 +518,7 @@ function openForm(record, preset) {
     <div class="grid">
       <label class="full">場館<input id="fGym" required autocomplete="off" value="${esc(gym)}" placeholder="例如：○○健身房 分店名"></label>
       <label>器材編號<input id="fMachine" value="${esc(base.machine)}"></label>
-      <label>動作名稱（選填）<input id="fName" autocomplete="off" value="${esc(base.name)}"></label>
+      <label>動作名稱（選填）<input id="fName" autocomplete="off" value="${esc(base.name)}" placeholder="輸入關鍵字，可選已有的動作"></label>
       <label>部位<select id="fPart">${[...new Set([...PARTS, part])].map(p => `<option ${p === part ? 'selected' : ''}>${p}</option>`).join('')}</select></label>
       <label>單位<select id="fUnit">${['kg','lb'].map(u => `<option ${u === (base.unit || 'kg') ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
       <label class="full">日期<input id="fDate" type="date" required value="${esc(record?.date || today())}"></label>
@@ -522,7 +528,7 @@ function openForm(record, preset) {
     <label class="check-line" id="syncBox" hidden><input type="checkbox" id="fSync"><span id="syncTxt"></span></label>
     ${siblings.length ? `<label class="check-line"><input type="checkbox" id="fAll" checked><span>場館、器材編號、動作名稱、部位的修改，也套用到這個項目的其他 ${siblings.length} 筆紀錄</span></label>` : ''}
     <div class="muted">自體重量的動作，重量留空即可；次數、組數沒記也可以留空。</div>
-    <div class="actions">${record ? '<button type="button" class="btn danger" id="del">刪除</button>' : ''}<button class="btn primary">儲存</button></div>
+    <div class="actions">${record ? '<button type="button" class="btn danger" id="del">刪除</button>' : '<button class="btn" id="saveStart">開始訓練</button>'}<button class="btn primary">儲存</button></div>
   </form>`);
   suggest($('#fGym'), q => allGyms().filter(g => g.toLowerCase().includes(q)).map(g => ({text: g, pick: () => { $('#fGym').value = g; }})));
   suggest($('#fMachine'), q => {
@@ -577,6 +583,8 @@ function openForm(record, preset) {
   };
   draw();
   $('#addSeg').onclick = () => { segs = read(); segs.push({weight:'', reps: segs.at(-1).reps, sets:'', drops: []}); draw(); };
+  let startAfter = false;
+  if (!record) $('#saveStart').onclick = () => { startAfter = true; };
   $('#form').onsubmit = e => {
     e.preventDefault();
     const r = {id: record?.id || uid(), createdAt: record?.createdAt || Date.now(), gym: $('#fGym').value.trim(), machine: $('#fMachine').value.trim(), name: $('#fName').value.trim(), part: $('#fPart').value, unit: $('#fUnit').value, date: $('#fDate').value, sets: []};
@@ -607,7 +615,9 @@ function openForm(record, preset) {
         synced++;
       });
     }
-    putRecord(r); modal.close(); toast((same ? `已加入「${title(r)}」的紀錄` : '已儲存') + (synced ? `，並同步 ${synced} 個其他場館` : ''));
+    putRecord(r); modal.close();
+    if (startAfter) return startSession(exKey(r));
+    toast((same ? `已加入「${title(r)}」的紀錄` : '已儲存') + (synced ? `，並同步 ${synced} 個其他場館` : ''));
   };
   if (record) $('#del').onclick = () => {
     putRecord({...record, deleted: true}); modal.close();
@@ -750,7 +760,7 @@ function openSession() {
     <div class="row"><button class="btn link" id="more">＋ 加一組</button><button class="btn link" id="less">－ 移除最後一組</button></div>
     <div class="actions"><button class="btn danger" id="drop">放棄</button><button class="btn primary" id="finish">結束並儲存</button></div>
     <div class="session-pad"></div>
-    <div class="timer" id="timer" hidden><strong id="timeLeft" aria-live="off"></strong><button id="plus">+30 秒</button><button id="skip">關閉</button></div>`);
+    <div class="timer" id="timer" hidden><strong id="timeLeft" aria-live="off"></strong><button id="ios" title="交給 iPhone 時鐘計時器（需要「休息計時」捷徑）">iPhone</button><button id="plus">+30 秒</button><button id="skip">關閉</button></div>`);
   modal.querySelectorAll('.session-set').forEach(row => {
     const x = s.rows[+row.dataset.i];
     row.querySelectorAll('input').forEach(inp => inp.oninput = () => {
@@ -771,6 +781,7 @@ function openSession() {
   setupRest();
   $('#more').onclick = () => { const l = s.rows.at(-1); s.rows.push({weight: l.weight, reps: l.reps, done: false, drops: (l.drops || []).map(d => ({...d}))}); redraw(); };
   $('#less').onclick = () => { if (s.rows.length > 1) { s.rows.pop(); redraw(); } };
+  $('#ios').onclick = () => { const l = Math.ceil((state.session.restEnd - Date.now()) / 1000); location.href = `shortcuts://run-shortcut?name=${encodeURIComponent('休息計時')}&input=text&text=${l > 0 ? l : restSec()}`; };
   $('#plus').onclick = () => { s.restEnd = Math.max(s.restEnd, Date.now()) + 30000; s.rang = false; save(); tick(); };
   $('#skip').onclick = () => { s.restEnd = null; save(); tick(); };
   $('#drop').onclick = () => { if (confirm('放棄這次訓練？打勾的內容不會儲存。')) { state.session = null; save(); modal.close(); } };
