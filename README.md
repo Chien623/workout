@@ -1,76 +1,177 @@
 # 健身紀錄
 
-單一網頁的健身紀錄：場館、器材編號、重量、次數、組數，含首頁人體圖、InBody 紀錄、逐組打勾、休息計時、進步曲線。
+自己用的健身紀錄網站：場館、器材編號、動作名稱、重量、次數、組數，加上首頁 3D 人體、InBody 紀錄與拍照辨識、逐組打勾、休息計時、進步曲線，手機和電腦資料同步。
 
-檔案：`index.html`（網站）、`body3d.js` 和 `body-model.js`（3D 人體）、`firebase-config.js`（設定）、`firestore.rules`（資料權限）。
+網址：`https://chien623.github.io/workout/`
 
-> Firebase 和 GitHub 後台的按鈕名稱可能改版，以畫面實際顯示為準。
+> Firebase、GitHub、iPhone 的按鈕名稱可能隨改版略有不同，以畫面上實際顯示為準。
 
-## 一、放上 GitHub Pages
+## 檔案說明
 
-1. 註冊或登入 GitHub，建立一個 **Public** repository，名稱例如 `workout`。
-2. 用「Add file → Upload files」上傳這六個檔案，按 Commit。
-3. 到 Settings → Pages，Source 選「Deploy from a branch」，Branch 選 `main`、資料夾 `/ (root)`，按 Save。
+| 檔案 | 用途 | 常要改嗎 |
+| --- | --- | --- |
+| `index.html` | 整個網站（畫面、功能） | 功能更新時會換 |
+| `body3d.js` | 3D 人體的顯示程式 | 很少 |
+| `body-model.js` | 3D 人體模型資料（約 350KB） | 換造型時才換 |
+| `firebase-config.js` | Firebase 金鑰與設定 | 只有第一次設定 |
+| `firestore.rules` | 資料權限規則（貼到 Firebase 後台） | 只有第一次設定 |
+| `README.md` | 這份說明 | 不影響網站 |
+
+---
+
+## 一、更新網站（最常用）
+
+每次拿到新檔案，照這樣上傳：
+
+1. 瀏覽器開 https://github.com/Chien623/workout/upload/main
+2. 把要更新的檔案拖進去，或按「choose your files」選取。
+   **檔名不能變**：如果檔案變成 `index (1).html`，要先改回 `index.html` 再上傳，否則網站不會更新。
+3. 下方按綠色 **Commit changes**。
+4. 等 1–2 分鐘，重新整理網站。
+5. 還是看到舊畫面：Safari 長按重新整理鈕，選「重新載入頁面」；或到「設定 → Apple 以外的 App → Safari → 清除歷史記錄與網站資料」。
+   如果有加到主畫面，要先把那個 App 從多工畫面往上滑關掉，再重新打開。
+6. 確認有沒有更新成功：到 https://github.com/Chien623/workout 看檔案列的更新時間；「Actions」分頁最新一筆要是綠色勾勾。
+
+---
+
+## 二、第一次放上 GitHub Pages
+
+1. 登入 GitHub，建立一個 **Public** repository，名稱 `workout`。
+2. 「Add file → Upload files」上傳所有檔案，按 Commit。
+3. Settings → Pages：Source 選「Deploy from a branch」，Branch 選 `main`、資料夾 `/ (root)`，按 Save。
 4. 幾分鐘後網址是 `https://你的帳號.github.io/workout/`。
 
-## 二、開啟手機和電腦同步（Firebase 免費的 Spark 方案）
+> repo 要設成公開才能免費用 Pages。公開的只有程式碼；你的紀錄存在 Firebase，由第三節的規則保護，別人看不到。
 
-1. 到 https://console.firebase.google.com 建立專案（Google Analytics 可以不開）。
-2. Authentication → Sign-in method：啟用 **電子郵件/密碼** 和 **Google**（支援電子郵件選自己的信箱）。
-   再到 Authentication → Settings → **Authorized domains**，新增 `你的帳號.github.io`。
-3. Firestore Database → 建立資料庫（地區可選 `asia-east1` 台灣），用 production mode。
-4. Firestore 的 **Rules** 分頁：貼上 `firestore.rules` 全部內容，按 Publish。
+---
+
+## 三、手機和電腦同步（Firebase 免費方案）
+
+1. 到 https://console.firebase.google.com 建立專案（Google Analytics 可不開）。
+2. **Authentication → Sign-in method**：啟用「電子郵件/密碼」和「Google」。
+   再到 **Authentication → Settings → Authorized domains**，新增 `你的帳號.github.io`。
+3. **Firestore Database → 建立資料庫**，地區選 `asia-east1`（台灣），選 production mode。
+4. Firestore 的 **Rules** 分頁：貼上 `firestore.rules` 的全部內容，按 **Publish**。這一步是保護資料的關鍵。
 5. 專案設定 → 一般 → 你的應用程式 → 新增 **Web app**，複製 `firebaseConfig`。
-6. 在 GitHub 編輯 `firebase-config.js`，把 `null` 換成那個物件，Commit。
-7. 打開網站按「登入」，先用一種方式建立帳號（建議 Email →「註冊新帳號」）。
-8. 登入狀態下按「帳號」→「連結 Google 帳號」。之後兩種方式都進到同一份紀錄。
-   Google 登入請用 Chrome 或 Safari 開啟；LINE 等 App 內建瀏覽器會被擋下。
-9. 帳號建立並連結完成後，到 Authentication → Settings → User actions，關閉「Enable create (sign-up)」，避免陌生人註冊。
+6. 編輯 `firebase-config.js`，把設定貼進去後上傳。
+7. 打開網站，按右上角「登入」，先用一種方式建立帳號（建議 Email →「註冊新帳號」）。
+8. 登入後點右上角（會顯示你的使用者名稱或「帳號」）→「連結 Google 帳號」，之後兩種方式都進同一份紀錄。
+   Google 登入請用 Safari 或 Chrome；LINE 等 App 內建瀏覽器會被擋。
+9. 帳號建立並連結完成後，到 **Authentication → Settings → User actions**，取消勾選「Enable create (sign-up)」，避免陌生人註冊。
 
-`firebaseConfig` 放在公開的 repo 是正常用法；保護資料的是第 4 步的 Rules，請務必設定。
+### 使用者名稱
+
+登入後點右上角按鈕進入「帳號」，最上面的欄位輸入名稱，按「儲存名稱」，右上角就會顯示它（最多 20 字）。清空再儲存會回到預設。
 
 ### Apple 登入（選用，需付費）
 
-只有加入 **Apple Developer Program**（年費約 US$99）才能設定。
+需要 Apple Developer Program（年費約 US$99），一般不建議。需要的話：建立 App ID 和 Services ID、建立 Sign in with Apple 的 Key，填入 Firebase 的 Apple 登入設定，再在 `firebase-config.js` 加上 `window.APPLE_SIGNIN = true;`。
 
-1. Apple Developer 後台建立 App ID（勾 Sign in with Apple），再建立 **Services ID**。
-2. 在 Services ID 設定網域 `你的專案ID.firebaseapp.com`，
-   Return URL 填 `https://你的專案ID.firebaseapp.com/__/auth/handler`。
-3. 建立啟用 Sign in with Apple 的 **Key**，下載私鑰（`.p8`，不要放到 GitHub）。
-4. Firebase → Sign-in method → **Apple**：填 Services ID、Team ID、Key ID、私鑰。
-5. 在 `firebase-config.js` 加一行 `window.APPLE_SIGNIN = true;`，Apple 按鈕才會出現。
-6. 用原本的帳號登入後，按「帳號」→「連結 Apple 帳號」。Apple 的「隱藏電子郵件」若直接登入會變成另一個帳號，所以要用連結的。
+---
 
-## 三、開啟 InBody 拍照辨識
+## 四、InBody 拍照辨識
 
-要先完成第二節，而且只能在 GitHub Pages 網址上使用（直接開電腦裡的檔案不行）。
+需要先完成第三節，而且只能在 GitHub Pages 網址上使用。
 
-1. Firebase 後台 **AI Services → AI Logic** → Get started，選 **Gemini Developer API**（不要綁付款帳戶，就是免費額度）。
-2. 建立 **reCAPTCHA Enterprise** 的 Website 金鑰（Google Cloud 後台的 reCAPTCHA），網域填 `你的帳號.github.io`。每月 10,000 次內免費。
+1. Firebase 後台 **AI Services → AI Logic** → Get started，選 **Gemini Developer API**（不要綁付款，使用免費額度）。
+2. 在 Google Cloud 的 **reCAPTCHA** 建立 Website 金鑰，網域填 `你的帳號.github.io`。
 3. Firebase 後台 **Security → App Check → Apps**：選你的 Web app，註冊 reCAPTCHA Enterprise，貼上金鑰。
-4. 同一頁的 **APIs** 分頁確認 Firebase AI Logic 是 Enforced。
-5. 把同一組金鑰貼到 `firebase-config.js` 的 `window.RECAPTCHA_SITE_KEY`（要加引號）。
-6. 打開網站、登入，到 InBody 模式按「掃描報告」。
+4. 同一頁的 **APIs** 分頁，確認 Firebase AI Logic 是 Enforced。
+5. 把金鑰貼到 `firebase-config.js` 的 `window.RECAPTCHA_SITE_KEY`（要加引號）。
+6. 打開網站、登入，到「InBody」分頁按「掃描報告」，拍照或選相簿照片。
 
-辨識預設用 `gemini-3.5-flash-lite`，忙線或超過 60 秒會改用 `gemini-3.8-flash`。左右讀反時，用表單裡的「左右對調」按鈕。
+辨識預設先用 `gemini-3.5-flash-lite`，忙線或超過 60 秒會自動改用 `gemini-3.8-flash`。左右手、左右腳偶爾會讀反，掃描結果表單裡有「左右對調」按鈕可以修正。
 
-**隱私**：免費額度送出的內容，Google 可能用來改進產品，也可能有人工審閱。拍照時請裁掉或遮住姓名、編號等個資。
+**隱私**：免費額度送出的內容，Google 可能用來改進產品。拍照時請遮住姓名、編號等個資。
 
-## 使用提醒
+---
 
-- 卡片上的「編輯」可改最新一筆；舊紀錄從「紀錄與曲線」裡修改。
-- 組間休息按時間數字展開滾輪；快捷鍵按「編輯快捷鍵」新增、修改或刪除，會跟著帳號同步。
+## 五、iPhone 時鐘計時器（iOS 27.3）
 
-- 手機瀏覽器可用「加入主畫面」當 App 開啟。
-- 休息結束的提示音需要網頁在前景；螢幕鎖定或切到別的 App 時不會響（時間仍會正確計算）。iPhone 不支援網頁震動。
-- 沒網路時照常記錄，下次連上線打開網站會補同步（網站本身需要網路才能開啟）。
-- 偶爾按「匯出備份」留一份。
+網頁沒辦法直接控制時鐘 App，所以用「捷徑」當橋接。訓練時休息計時列有「iPhone」按鈕，按下去會用剩餘秒數啟動時鐘的計時器，鎖定螢幕也會響，Dynamic Island 也會顯示。
 
+**前置條件**：iPhone 要先建立一個名稱剛好是 **休息計時** 的捷徑（一字不差）。建立方式有兩種，擇一即可。
 
-## iPhone 時鐘計時器（選用）
+### 方法 A：用描述的方式建立（最簡單，需要 Apple Intelligence）
 
-網頁不能直接控制 iPhone 的時鐘，改用「捷徑」橋接：
+iOS 27 的「新增捷徑」預設是「描述捷徑」畫面。
 
-1. 開「捷徑」App → 右上角 + → 名稱改成 **休息計時**（要完全一樣）。
-2. 加入動作「從捷徑輸入取得數字」，再加「開始計時器」，時間填上一步的「數字」，單位選「秒」。
-3. 訓練時開始休息後，按計時列的「iPhone」，會用剩餘秒數啟動時鐘計時器（第一次會問你是否允許，點允許）。
+1. 打開「捷徑」App，點右上角（或下方）的 **＋ / 新增捷徑**。
+2. 在文字框輸入下面這段話：
+
+   > 建立一個叫「休息計時」的捷徑。它會接收一個文字輸入，內容是秒數，請轉成數字，然後開始一個那麼多秒的計時器。
+
+3. 等它產生，檢查結果是不是兩個動作：把輸入轉成數字 → 開始計時器，時間是那個數字、單位是「秒」。
+4. 檢查名稱是「休息計時」。不對的話，長按該捷徑選「重新命名」（iOS 27.2 起也可在捷徑資料庫直接改名稱和圖示）。
+5. 單位若是「分鐘」，點它改成「秒」，否則 90 秒會變成 90 分鐘。
+
+AI 產生的結果可能不完全正確，一定要看過動作內容。如果捷徑 App 沒有出現描述畫面，或不支援你的語言，改用方法 B。
+
+### 方法 B：手動建立
+
+1. 「捷徑」App → 點 **＋ / 新增捷徑**。
+2. 在描述畫面右上角點 **三條線圖示（≡）**，切換到手動編輯器；若沒有這個畫面就直接進入編輯器。
+3. 點「加入動作」，搜尋 **從輸入取得數字**，加入。
+4. 再加入動作 **開始計時器**。
+5. 在「開始計時器」的時間欄位，單位改成 **秒**，數字欄位點一下，在變數列選上一個動作的輸出（名稱通常是「數字」）。
+6. 把捷徑名稱改成 **休息計時**，按返回鍵儲存。
+
+### 測試
+
+1. 打開網站，進入任一動作的訓練，打勾一組開始休息。
+2. 計時列按「iPhone」。
+3. 會跳到「捷徑」，第一次會詢問是否允許，按 **允許**。
+4. 回到時鐘看有沒有計時器在跑。
+
+### 沒有反應時
+
+- 名稱不是「休息計時」（多空格、少字都不行）。
+- 單位還是「分鐘」，或是數字沒有接到「數字」輸出。
+- 到「設定 → 捷徑」檢查有沒有允許執行。
+- 每按一次「iPhone」，都會新增一個時鐘計時器；不需要時到時鐘 App 的計時器頁面刪掉。
+
+---
+
+## 六、手機當 App 用
+
+1. 用 Safari 打開網站。
+2. 點下方的 **分享** 圖示 →「加入主畫面」→ 確認名稱 → 加入。
+3. 之後從主畫面開啟，是全螢幕、沒有網址列。
+
+---
+
+## 七、功能使用
+
+**首頁**
+- 3D 人體：左右拖曳旋轉；點肌肉篩選該部位。選取部位時人體會自動轉到正面或背面。
+- 「背胸腿肩手腹」分類 + 場館篩選。
+- 分類下方的搜尋欄：輸入動作名稱、器材編號、場館或部位的關鍵字，用空格隔開多個詞（例如「信義 A4」）。有搜尋時不受場館與部位篩選限制。
+- 每張動作卡片預設只顯示名稱、場館、器材、上次日期。按「看重量」展開上次的重量。
+- 卡片按鈕：「開始訓練」、「記錄」（歷史與進步曲線）、「編輯」。
+
+**新增紀錄**
+- 場館欄位輸入關鍵字會跳出建議，點選即填入；也可以直接輸入新場館。
+- 器材編號、動作名稱也有關鍵字建議，避免重複建立。選了既有動作，儲存後會加進它的紀錄。同一場館、同一器材、同名稱的紀錄會歸在同一張卡片。
+- 動作名稱和其他場館相同時，會出現「同步重量到其他場館」勾選框。勾選後，其他場館同名動作的重量、次數、組數會一起更新，器材編號不會被改。
+- 每一組下面有「＋ 遞減」：做到力竭後降重量接著做，記在同一組底下（例如 35kg×6 → 30×5 → 25×4）。
+- 左下角「開始訓練」：存檔後直接進入訓練畫面。右邊「儲存」只存檔。
+
+**訓練中**
+- 每組打勾後自動開始休息計時。每一組都可以按「＋ 遞減」，遞減那列不用打勾。
+- 休息時間：點時間數字展開滾輪，上下滑動調整，每格 5 秒。快捷鍵（預設 1:30、2:00）可新增、修改、刪除，會跟著帳號同步。
+- 「+30 秒」延長休息；「iPhone」交給時鐘計時器。
+- 休息結束的提示音需要網頁在前景；螢幕鎖定或切換 App 時網頁不會響（時間仍會正確計算），這時用「iPhone」按鈕比較可靠。
+
+**場館管理**
+- 每個場館都有「刪除」。刪除有紀錄的場館會跳出確認視窗，說明會刪除該場館所有紀錄，可選「取消」或「確認刪除」。刪除後短時間內可按「復原」。
+
+**資料備份與匯入**
+- 偶爾按「匯出備份」留一份檔案。
+- 「匯入備份」可把備份檔或整理好的舊資料（例如 iPhone 記事本轉出的）匯入。
+- 沒網路時照常記錄，下次連上網打開網站會補同步（網站本身需要網路才能開啟）。
+
+---
+
+## 八、3D 人體模型授權
+
+`body-model.js` 的人體形狀來自 MakeHuman 專案的基礎網格與形體資料，授權為 CC0（公眾領域），可自由使用；本網站依部位切分並上色。
